@@ -59,6 +59,102 @@ export function buildUvEdgesForTriangles(
   return out.subarray(0, w);
 }
 
+function uvVertKey(u: number, v: number): string {
+  return `${Math.round(u * 10000)},${Math.round(v * 10000)}`;
+}
+
+/**
+ * Deduplicates triangles whose 3 quantized UV vertices match (e.g. stacked/mirrored UV faces),
+ * keeping single-layer translucent island fill clean and exposing the true silhouette perimeter.
+ */
+export function dedupIslandTrianglesByUv(
+  mesh: Pick<UvMeshData, "uvs">,
+  triIndices: ArrayLike<number>
+): Int32Array {
+  const { uvs } = mesh;
+  const seen = new Set<string>();
+  const kept: number[] = [];
+
+  for (let i = 0; i < triIndices.length; i++) {
+    const t = triIndices[i];
+    const o = t * 6;
+    const ks = [
+      uvVertKey(uvs[o], uvs[o + 1]),
+      uvVertKey(uvs[o + 2], uvs[o + 3]),
+      uvVertKey(uvs[o + 4], uvs[o + 5]),
+    ].sort();
+    const triKey = `${ks[0]};${ks[1]};${ks[2]}`;
+    if (seen.has(triKey)) continue;
+    seen.add(triKey);
+    kept.push(t);
+  }
+  return new Int32Array(kept);
+}
+
+/**
+ * Extracts only the outer boundary edges (edges referenced once among unique UV triangles)
+ * so selected UV islands display a crisp outer silhouette border where the UV ends.
+ */
+export function buildUvIslandBoundaryEdges(
+  mesh: Pick<UvMeshData, "uvs">,
+  triIndices: ArrayLike<number>
+): Float32Array {
+  const uniqueTris = dedupIslandTrianglesByUv(mesh, triIndices);
+  const { uvs } = mesh;
+  const counts = new Map<string, number>();
+  const segs = new Map<string, [number, number, number, number]>();
+
+  const addEdge = (uA: number, vA: number, uB: number, vB: number) => {
+    const kA = uvVertKey(uA, vA);
+    const kB = uvVertKey(uB, vB);
+    if (kA === kB) return;
+    const edgeKey = kA < kB ? `${kA}|${kB}` : `${kB}|${kA}`;
+    counts.set(edgeKey, (counts.get(edgeKey) ?? 0) + 1);
+    if (!segs.has(edgeKey)) {
+      segs.set(edgeKey, [uA, vA, uB, vB]);
+    }
+  };
+
+  for (let i = 0; i < uniqueTris.length; i++) {
+    const o = uniqueTris[i] * 6;
+    const u0 = uvs[o];
+    const v0 = uvs[o + 1];
+    const u1 = uvs[o + 2];
+    const v1 = uvs[o + 3];
+    const u2 = uvs[o + 4];
+    const v2 = uvs[o + 5];
+    addEdge(u0, v0, u1, v1);
+    addEdge(u1, v1, u2, v2);
+    addEdge(u2, v2, u0, v0);
+  }
+
+  let targetCount = 1;
+  let hasSingle = false;
+  let minCount = Infinity;
+  for (const c of counts.values()) {
+    if (c === 1) {
+      hasSingle = true;
+      break;
+    }
+    if (c < minCount) minCount = c;
+  }
+  if (!hasSingle && Number.isFinite(minCount)) {
+    targetCount = minCount;
+  }
+
+  const out = new Float32Array(uniqueTris.length * 12);
+  let w = 0;
+  for (const [key, count] of counts.entries()) {
+    if (count !== targetCount) continue;
+    const s = segs.get(key)!;
+    out[w++] = s[0];
+    out[w++] = s[1];
+    out[w++] = s[2];
+    out[w++] = s[3];
+  }
+  return out.subarray(0, w);
+}
+
 export interface UvSceneData {
   meshes: UvMeshData[];
   hasUv0: boolean;

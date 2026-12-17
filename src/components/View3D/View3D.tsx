@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import {
@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { PACKING_PRESETS, PACKING_PRESET_LIST } from "../../lib/packingPresets";
 import { EXTENSIONS_2D, isTauriRuntime } from "../../lib/protocol";
-import { Viewer3D, type ChannelStripThumb } from "../../engine3d/Viewer3D";
+import { Viewer3D, type ChannelStripThumb, type UvBackgroundMapOption } from "../../engine3d/Viewer3D";
 import type { UvSceneData } from "../../engine3d/uvExtractor";
 import { useAppStore } from "../../store/useAppStore";
 import type {
@@ -96,7 +96,7 @@ export const View3D: React.FC = () => {
   const [splitRatio, setSplitRatio] = useState(0.5);
   const [uv0, setUv0] = useState<UvSceneData | null>(null);
   const [uv1, setUv1] = useState<UvSceneData | null>(null);
-  const [albedoTex, setAlbedoTex] = useState<THREE.Texture | null>(null);
+  const [loadedMapOptions, setLoadedMapOptions] = useState<UvBackgroundMapOption[]>([]);
   const [stripThumbs, setStripThumbs] = useState<ChannelStripThumb[]>([]);
   const [stripVersion, setStripVersion] = useState(0);
   const stripGeneratedForRef = useRef(-1);
@@ -182,7 +182,7 @@ export const View3D: React.FC = () => {
         if (cancelled) return;
         setUv0(res.uv0);
         setUv1(res.uv1);
-        setAlbedoTex(res.albedoPreviewTex);
+        setLoadedMapOptions(res.mapOptions);
         setSceneMetadata3D(res.materials, res.stats);
         setSelectedMaterialUuid(null);
         setLoading(false);
@@ -197,6 +197,11 @@ export const View3D: React.FC = () => {
       cancelled = true;
     };
   }, [activeFile, setError, setLoading, setSceneMetadata3D, setSelectedMaterialUuid]);
+
+  const uvMapOptions = useMemo(() => {
+    if (!viewerRef.current || !materials.length) return loadedMapOptions;
+    return viewerRef.current.getUvMapOptions(selectedMaterialUuid, materials);
+  }, [loadedMapOptions, materials, selectedMaterialUuid]);
 
   // Sync shading & X-Ray
   useEffect(() => {
@@ -551,7 +556,7 @@ export const View3D: React.FC = () => {
             <UVCanvas
               uv0={uv0}
               uv1={uv1}
-              albedoTexture={albedoTex}
+              mapOptions={uvMapOptions}
               onSelectIsland={(sel) => setSelectedUvIsland(sel)}
             />
           </div>

@@ -140,6 +140,7 @@ class RustDecodedTextureLoader extends THREE.Loader {
     );
     const fileName = filePath.split(/[\\/]/).pop() || filePath;
     tex.name = fileName;
+    tex.flipY = true;
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
     tex.userData.sourcePath = filePath;

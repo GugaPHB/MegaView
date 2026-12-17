@@ -2,6 +2,7 @@ mod commands;
 mod decoders;
 mod protocol;
 mod shell_win;
+mod window_state;
 
 use std::path::Path;
 use std::sync::Mutex;
@@ -23,6 +24,10 @@ pub fn run() {
 
     tauri::Builder::default()
         .manage(LaunchState(Mutex::new(initial_file)))
+        .setup(|app| {
+            window_state::setup_window_state(app);
+            Ok(())
+        })
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             if let Some(window) = app.get_webview_window("main") {

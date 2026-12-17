@@ -1,7 +1,9 @@
 <div align="center">
   <img src="src-tauri/icons/128x128.png" width="96" height="96" alt="MegaView" />
   <h1>MegaView</h1>
-  <p><strong>Visualizador desktop leve e nativo para texturas 2D (RGBA / ORM) e modelos 3D PBR com topologia nativa em quads e inspeção UV.</strong></p>
+  <p><strong>Lightweight native desktop viewer for 2D textures (RGBA / ORM) and 3D PBR assets with native quad topology and synchronized UV inspection.</strong></p>
+
+  <p><strong>English</strong> · <a href="README.pt-BR.md">Português (BR)</a></p>
 
   <p>
     <a href="https://github.com/GugaPHB/MegaView/releases/latest">
@@ -19,52 +21,52 @@
 
 ---
 
-## Sobre o Projeto
+## Overview
 
-O **MegaView** nasceu para resolver uma necessidade prática de artistas 3D, *technical artists* e desenvolvedores de jogos: **abrir instantaneamente tanto texturas 2D quanto assets 3D em um único aplicativo leve**, sem precisar inicializar suítes pesadas (como Blender, Unreal Engine ou Substance Painter) só para conferir canais empacotados, normais, UVs ou fazer ajustes rápidos.
+**MegaView** is built for 3D artists, technical artists, and game developers who need to **open and inspect both 2D texture maps and 3D PBR assets inside a single fast, native app** — without launching heavy DCC tools like Blender, Unreal Engine, or Substance Painter just to check packed channels, normals, UVs, or apply quick edits.
 
-Ao abrir qualquer imagem suportada, o MegaView entra no modo **2D RGBA & Quick Edit**; ao abrir um modelo 3D, alterna automaticamente para o visualizador **3D PBR + UV**.
+Opening a supported image launches the **2D RGBA Viewer & Quick Editor**; opening a 3D model automatically switches to the **3D PBR + UV Inspector**. Your window position, size, and maximized state are preserved across sessions.
 
 ---
 
 ## Download (Windows & Linux)
 
-Baixe os instaladores prontos na página de [**Releases do GitHub**](https://github.com/GugaPHB/MegaView/releases/latest):
+Grab pre-built installers from [**GitHub Releases**](https://github.com/GugaPHB/MegaView/releases/latest):
 
-| Plataforma | Arquivo | Observações |
+| Platform | Package | Notes |
 | :--- | :--- | :--- |
-| **Windows (64-bit)** | `MegaView_x.x.x_x64-setup.exe` | Instalador NSIS (inclui associação de arquivos no Explorer e *"Abrir com..."*) |
-| **Linux (Portátil)** | `.AppImage` | Execute diretamente após marcar `chmod +x` |
-| **Linux (Debian / Ubuntu)** | `.deb` | Instale via `sudo apt install ./MegaView_*.deb` |
+| **Windows (64-bit)** | `MegaView_x.x.x_x64-setup.exe` | NSIS installer (includes Explorer *"Open with..."* & file association integration) |
+| **Linux (Portable)** | `.AppImage` | Run directly after `chmod +x` |
+| **Linux (Debian / Ubuntu)** | `.deb` | Install via `sudo apt install ./MegaView_*.deb` |
 
 ---
 
-## Capturas de Tela
+## Screenshots
 
 <table>
   <tr>
     <td width="50%">
-      <strong>Visualizador 2D · Canais RGBA &amp; Presets ORM</strong><br />
+      <strong>2D Viewer · RGBA Channels &amp; ORM Channel-Packing Presets</strong><br />
       <img src="docs/screenshots/2d-rgba-channels.png" alt="MegaView 2D RGBA & ORM" />
     </td>
     <td width="50%">
-      <strong>Edição Rápida 2D · Crop Interativo por Handles</strong><br />
+      <strong>2D Quick Edit · Interactive Corner &amp; Edge Crop Handles</strong><br />
       <img src="docs/screenshots/2d-crop-edit.png" alt="MegaView 2D Crop Handles" />
     </td>
   </tr>
   <tr>
     <td width="50%">
-      <strong>Visualizador 3D · Full PBR com Unreal ORM Automático</strong><br />
+      <strong>3D Viewer · Full PBR Shader with Auto-Detected Unreal ORM</strong><br />
       <img src="docs/screenshots/3d-pbr-orm.png" alt="MegaView 3D PBR ORM" />
     </td>
     <td width="50%">
-      <strong>Wireframe com Topologia Nativa em Quads (Sem Triangulação)</strong><br />
+      <strong>Native Quad &amp; N-gon Wireframe (Zero Artificial Triangulation)</strong><br />
       <img src="docs/screenshots/3d-quad-wireframe.png" alt="MegaView Quad Wireframe" />
     </td>
   </tr>
   <tr>
     <td colspan="2" align="center">
-      <strong>Vista Dupla Sincronizada · 3D Viewport + Mapa UV WebGL2</strong><br />
+      <strong>Synchronized Split View · 3D Viewport + WebGL2 UV Map Switcher &amp; Boundary Highlight</strong><br />
       <img src="docs/screenshots/3d-split-uv.png" alt="MegaView Split 3D + UV" width="85%" />
     </td>
   </tr>
@@ -72,86 +74,86 @@ Baixe os instaladores prontos na página de [**Releases do GitHub**](https://git
 
 ---
 
-## Principais Funcionalidades
+## Key Features
 
-### 2D — Visualizador de Texturas & Editor Rápido
-- **Separação Instantânea RGBA**: ative, desative ou isole canais individuais (`R`, `G`, `B`, `A`) com pré-visualização ao vivo em *Color* ou *Grayscale*.
-- **Presets de Channel-Packing**: interpreta automaticamente ou sob demanda formatos de engines (`Standard RGBA`, `Unreal ORM`, `ARM`, `RMA`, `MRAO`, `Unity Mask`), rotulando o significado de cada canal.
-- **Inspeção Técnica**: `Modo Alpha` (`Straight`, `Premult`, `Ignorar`), fundo (`Grade`, `Preto`, `Cinza`, `Branco`), `Pixel Grid` adaptativo (`1px` em zoom alto), `Tile 2×2` para testar texturas seamless, inversão `Normal Green (DX ↔ GL)`, exposição HDR e leitura exata de coordenadas RGBA/Hex sob o cursor.
-- **Edição Leve Integrada**: recorte (**Crop**) com redimensionamento livre ou travado (`1:1`, `16:9`) pelos 8 *handles* nos cantos e bordas, além de pincel, borracha, linha, seta, retângulo, círculo, texto, rotação/espelhamento, *resize*, histórico `Undo/Redo` e exportação direta (`PNG`, `TGA`, `WebP`, `JPEG`, `BMP`).
+### 2D — Texture Viewer & Quick Editor
+- **Instant RGBA Channel Separation**: Toggle or solo individual `R`, `G`, `B`, `A` channels with live *Color* or *Grayscale* thumbnails and full-resolution GPU preview.
+- **Engine Channel-Packing Presets**: Interpret multi-channel maps (`Standard RGBA`, `Unreal ORM`, `ARM`, `RMA`, `MRAO`, `Unity Mask`) with per-channel semantic labels (`AO`, `Roughness`, `Metalness`).
+- **Technical Inspection Tools**: `Alpha Mode` (`Straight`, `Premult`, `Ignore`), backdrop switcher (`Checker`, `Black`, `Gray`, `White`), adaptive `Pixel Grid` (`1px` grid at high zoom), `Tile 2×2` seamless check, `Normal Green (DX ↔ GL)` flip, HDR exposure slider, and live cursor RGBA/Hex pixel readout.
+- **Fast Non-Destructive Editing**: Interactive **Crop** tool with 8 draggable corner/edge handles (`Free`, `1:1`, `16:9` aspect locks), brush, eraser, line, arrow, rectangle, circle, text overlay, rotate/flip/resize, `Undo/Redo` history, clipboard PNG copy, and direct export (`PNG`, `TGA`, `WebP`, `JPEG`, `BMP`).
 
-### 3D — Visualizador PBR, Topologia Nativa & Editor UV
-- **Shader PBR Completo + GPU Swizzle**: suporte nativo a texturas empacotadas da **Unreal Engine (`ORM` — Occlusion, Roughness, Metalness)**, `ARM`, `RMA`, `MRAO`, `glTF Metallic-Roughness` e `Unity Mask Map`, além de detecção automática de *Normal Maps* **DirectX vs OpenGL**.
-- **Descoberta Automática e Slot Manual**: localiza texturas na mesma pasta, subpastas (`Textures/`, `*.fbm/`) e pastas irmãs (`../Textures/`, `../Maps/`, `../Materials/`). Caso algum mapa falte ou venha fora do padrão, clique diretamente no slot para adicionar, trocar, remover ou abrir a textura na aba **2D**.
-- **Wireframe com Topologia Real (Quads & N-gons)**: em `.obj` e `.fbx`, faces em *quads* ou *n-gons* são exibidas sem as linhas diagonais artificiais da triangulação — tanto no viewport 3D quanto no Mapa UV — mantendo triângulos originais apenas onde o arquivo realmente possui triângulos.
-- **Modos de Renderização & Inspeção**: `Full PBR`, `Unlit`, `Clay`, `X-Ray` Fresnel ajustável, `Wireframe` sobreposto ou `Wireframe Only`, `Canais Rápidos`, iluminação ambiente (`Studio`, `Neutral`, `Outdoor`, `Rim`) e controle de azimute/elevação do sol.
-- **Vista Dupla `3D | UV` em GPU**: renderização WebGL2 de alta velocidade com suporte a `UV0`/`UV1`, fundo `Albedo`/`Checker`/`Grade` e seleção sincronizada de ilhas UV clicando no 3D ou no mapa UV.
+### 3D — Full PBR, Native Topology & UV Inspector
+- **Complete PBR Shader + GPU Swizzle**: Native support for packed textures (**Unreal Engine `ORM`** — Occlusion/Roughness/Metalness, `ARM`, `RMA`, `MRAO`, `glTF Metallic-Roughness`, `Unity Mask Map`) and automatic **DirectX vs OpenGL** Normal Map detection.
+- **Auto Texture Discovery & Manual Slot Assignment**: Scans model folders, nested subfolders (`Textures/`, `*.fbm/`), and parent sibling folders (`../Textures/`, `../Maps/`, `../Materials/`). Click any material slot directly to assign, replace, clear, or send a map straight into **2D** inspection.
+- **True Native Wireframe Topology (Quads & N-gons)**: On `.obj` and `.fbx` meshes, native quads and n-gons render cleanly without artificial triangulation diagonals in both the **3D viewport** and the **UV map**, while preserving triangles where the source file has triangles.
+- **Shading & Lighting Controls**: `Full PBR`, `Unlit`, `Clay`, adjustable Fresnel `X-Ray`, `Wireframe` overlay or `Wireframe Only`, `Quick Channels` thumbnails, customizable environment presets (`Studio`, `Neutral`, `Outdoor`, `Rim`) and interactive Sun azimuth/elevation sliders.
+- **Hardware-Accelerated Split `3D | UV` View**: WebGL2 UV renderer supporting `UV0`/`UV1`, background **PBR Map Switcher** (`Albedo`, `Normal`, `ORM / Packed`, individual channels, `Roughness`, `Metalness`, `AO`, `Checker`, `Grid`), and synchronized island selection highlighted in yellow with a crisp **white outer boundary contour** where the UV island ends.
 
-### Integração Desktop
-- **Instância Única via CLI**: abrir novos arquivos pelo gerenciador de arquivos reaproveita a janela ativa.
-- **Associação no Windows**: tela de configurações para registrar extensões no registro do usuário e definir o MegaView como aplicativo padrão.
+### Desktop Ergonomics
+- **Window State Persistence**: Remembers exact window position, size, maximized, and fullscreen state across restarts.
+- **Single-Instance CLI Integration & Windows File Associations**: Opening assets from Explorer reuses the active window; built-in Windows Registry settings let you set MegaView as your default viewer.
 
 ---
 
-## Formatos Suportados
+## Supported Formats
 
-| Categoria | Extensões |
+| Category | Extensions |
 | :--- | :--- |
-| **Imagens & Texturas 2D** | `PNG`, `JPG` / `JPEG`, `WebP`, `TGA`, `DDS`, `PSD`, `EXR`, `HDR`, `TIF` / `TIFF`, `KTX2`, `QOI`, `BMP`, `GIF`, `ICO` |
-| **Modelos 3D** | `GLB`, `GLTF` (Draco, Meshopt, KTX2, SpecGloss), `FBX` (Binário & ASCII), `OBJ` (+ `MTL` estendido com `map_ORM`/`map_Pr`/`map_Pm`), `STL`, `PLY`, `DAE`, `3DS`, `USDZ` |
+| **2D Images & Textures** | `PNG`, `JPG` / `JPEG`, `WebP`, `TGA`, `DDS`, `PSD`, `EXR`, `HDR`, `TIF` / `TIFF`, `KTX2`, `QOI`, `BMP`, `GIF`, `ICO` |
+| **3D Assets** | `GLB`, `GLTF` (Draco, Meshopt, KTX2, SpecGloss), `FBX` (Binary & ASCII), `OBJ` (+ extended `MTL` `map_ORM`/`map_Pr`/`map_Pm`), `STL`, `PLY`, `DAE`, `3DS`, `USDZ` |
 
 ---
 
-## Atalhos de Teclado
+## Keyboard Shortcuts
 
-| Contexto | Atalho | Ação |
+| Context | Shortcut | Action |
 | :--- | :--- | :--- |
-| **2D** | `1` / `2` / `3` / `4` · `0` | Isolar canal R / G / B / A · Voltar ao Composto |
-| **2D** | `R` / `G` / `B` / `A` | Ligar ou desligar canal individual |
-| **2D** | `E` | Alternar modo de Edição Rápida |
-| **2D** | `Ctrl+S` · `Ctrl+Shift+S` | Salvar · Salvar Como |
-| **2D** | `Ctrl+Z` / `Ctrl+Y` · `Ctrl+C` | Desfazer / Refazer · Copiar PNG |
-| **2D / 3D** | `F` ou Duplo Clique | Ajustar imagem / Enquadrar modelo na tela |
-| **3D** | Botão Esquerdo / Direito / Scroll | Orbitar / Mover (Pan) / Zoom |
-| **Geral** | `←` / `→` | Navegar para o arquivo anterior / próximo da pasta |
+| **2D** | `1` / `2` / `3` / `4` · `0` | Solo R / G / B / A channel · Reset to composite |
+| **2D** | `R` / `G` / `B` / `A` | Toggle individual channel visibility |
+| **2D** | `E` | Toggle Quick Edit mode |
+| **2D** | `Ctrl+S` · `Ctrl+Shift+S` | Save · Save As |
+| **2D** | `Ctrl+Z` / `Ctrl+Y` · `Ctrl+C` | Undo / Redo · Copy PNG to clipboard |
+| **2D / 3D** | `F` or Double Click | Fit image / Frame 3D model |
+| **3D** | Left / Right Drag / Wheel | Orbit / Pan / Zoom |
+| **General** | `←` / `→` | Navigate previous / next asset in folder |
 
 ---
 
-## Arquitetura & Desenvolvimento Local
+## Architecture & Local Development
 
-- **Backend & Decodificação (`src-tauri/`)**: Tauri v2 + Rust com protocolo customizado `megaview://` (`/raw` e `/decode`), decodificação de formatos avançados (`TGA`, `DDS`, `PSD`, `EXR`, `HDR`, `TIFF`), leitura recursiva de pastas de texturas e exportação de imagens editadas.
-- **Engine 2D (`src/engine2d/`)**: WebGL2 *shader pipeline* com leitura exata RGBA8/RGBA32F, *swizzle* de canais, *pixel grid* e canvas offscreen para edição não-destrutiva.
-- **Engine 3D (`src/engine3d/`)**: Three.js customizado com hooks GLSL em `onBeforeCompile` (PBR *channel-packing* swizzle + wireframe baricêntrico em passo único preservando *quads* e *n-gons*) e visualizador UV WebGL2.
+- **Rust Backend (`src-tauri/`)**: Tauri v2 with custom `megaview://` URI protocol (`/raw` and `/decode`), native decoding for studio texture formats (`TGA`, `DDS`, `PSD`, `EXR`, `HDR`, `TIFF`), recursive texture tree discovery, edited image export, Windows shell integration, and window geometry persistence.
+- **2D Engine (`src/engine2d/`)**: WebGL2 shader pipeline with RGBA8/RGBA32F accuracy, channel swizzling, adaptive pixel grid, and offscreen canvas editor.
+- **3D Engine (`src/engine3d/`)**: Three.js with custom `onBeforeCompile` GLSL hooks (PBR channel-packing swizzle + single-pass barycentric quad/n-gon wireframe) and GPU-accelerated UV canvas.
 
-### Pré-requisitos para Build Local
-- **Node.js 20+** e **npm**
+### Prerequisites
+- **Node.js 20+** & **npm**
 - **Rust (stable)** via `rustup`
-- No Linux (Ubuntu/Debian): `libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libgtk-3-dev libssl-dev`
+- Linux (Ubuntu/Debian) system packages: `libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libgtk-3-dev libssl-dev`
 
-### Comandos
+### Commands
 
 ```bash
-# 1. Instalar dependências do frontend
+# 1. Install frontend dependencies
 npm install
 
-# 2. (Opcional) Gerar assets de teste 2D e 3D locais em test-assets/
+# 2. (Optional) Generate sample 2D & 3D test fixtures in test-assets/
 node scripts/generate-test-assets.mjs
 
-# 3. Executar em modo desenvolvimento (Frontend + Rust/Tauri)
+# 3. Run in development mode (Frontend + Rust/Tauri)
 npm run tauri dev
 
-# 4. Verificar TypeScript + Build de produção web
+# 4. Type-check & build production frontend bundle
 npm run build
 
-# 5. Executar testes unitários do backend Rust
+# 5. Run Rust backend unit tests
 cd src-tauri && cargo test
 
-# 6. Gerar instalador nativo para o sistema atual (.exe no Windows / .deb e .AppImage no Linux)
+# 6. Build native installer (.exe on Windows / .deb & .AppImage on Linux)
 npx tauri build
 ```
 
 ---
 
 <div align="center">
-  <sub>Distribuído sob licença <a href="LICENSE">MIT</a>.</sub>
+  <sub>Released under the <a href="LICENSE">MIT License</a>.</sub>
 </div>

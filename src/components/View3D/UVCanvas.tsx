@@ -1,13 +1,19 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import { Maximize2 } from "lucide-react";
-import { buildUvEdgesForTriangles, type UvSceneData } from "../../engine3d/uvExtractor";
+import { ChevronDown, Maximize2 } from "lucide-react";
+import {
+  buildUvEdgesForTriangles,
+  buildUvIslandBoundaryEdges,
+  dedupIslandTrianglesByUv,
+  type UvSceneData,
+} from "../../engine3d/uvExtractor";
+import type { UvBackgroundMapOption } from "../../engine3d/Viewer3D";
 import { useAppStore } from "../../store/useAppStore";
 
 interface UVCanvasProps {
   uv0: UvSceneData | null;
   uv1: UvSceneData | null;
-  albedoTexture: THREE.Texture | null;
+  mapOptions: UvBackgroundMapOption[];
   onSelectIsland: (sel: { meshUuid: string; islandId: number } | null) => void;
 }
 
@@ -28,8 +34,12 @@ uniform float uDpr;
 uniform vec2 uOrigin;
 uniform float uSquareSize;
 uniform int uBgMode;
-uniform int uHasAlbedo;
-uniform sampler2D uAlbedoTex;
+uniform int uHasMap;
+uniform int uTexFlipY;
+uniform int uChannelMode;
+uniform int uInvertChannel;
+uniform mat3 uTexMatrix;
+uniform sampler2D uMapTex;
 
 void main() {
   float cssX = gl_FragCoord.x / uDpr;
@@ -39,21 +49,32 @@ void main() {
   vec2 uv = (vec2(cssX, cssY) - uOrigin) / max(uSquareSize, 1.0);
 
   if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) {
-    // Flip Y for top-down uploaded 2D albedo bitmap so v=1 aligns with top of square
-    vec2 sampleUv = vec2(uv.x, 1.0 - uv.y);
+    // UV geometry maps aUv.y = 1.0 to top of square (uOrigin.y) and 0.0 to bottom.
+    // OpenGL UV matching the plotted wireframe is therefore (uv.x, 1.0 - uv.y).
+    vec2 uvOpenGL = vec2(uv.x, 1.0 - uv.y);
     col = vec3(0.090, 0.102, 0.129); // #171A21
 
-    if (uBgMode == 0 && uHasAlbedo == 1) {
-      vec4 tex = texture(uAlbedoTex, sampleUv);
-      col = mix(col, tex.rgb, 0.42 * tex.a);
+    if (uBgMode == 0 && uHasMap == 1) {
+      vec2 tUv = (uTexMatrix * vec3(uvOpenGL, 1.0)).xy;
+      vec2 sampleUv = vec2(tUv.x, uTexFlipY == 1 ? (1.0 - tUv.y) : tUv.y);
+      vec4 tex = texture(uMapTex, sampleUv);
+      vec3 mapCol = tex.rgb;
+      float blendAlpha = tex.a;
+      if (uChannelMode >= 0) {
+        float c = uChannelMode == 0 ? tex.r : uChannelMode == 1 ? tex.g : uChannelMode == 2 ? tex.b : tex.a;
+        if (uInvertChannel == 1) c = 1.0 - c;
+        mapCol = vec3(c);
+        blendAlpha = 1.0;
+      }
+      col = mix(col, mapCol, 0.72 * blendAlpha);
     } else if (uBgMode == 1) {
-      vec2 cell = floor(sampleUv * 8.0);
+      vec2 cell = floor(uvOpenGL * 8.0);
       float chk = mod(cell.x + cell.y, 2.0);
       col = mix(vec3(0.110, 0.125, 0.161), vec3(0.145, 0.169, 0.216), chk);
     }
 
     // 8x8 subdivision lines
-    vec2 sub = fract(sampleUv * 8.0);
+    vec2 sub = fract(uvOpenGL * 8.0);
     vec2 subDistPx = min(sub, 1.0 - sub) * (uSquareSize / 8.0);
     if (subDistPx.x < 0.65 || subDistPx.y < 0.65) {
       col = mix(col, vec3(1.0), 0.06);
@@ -62,7 +83,7 @@ void main() {
     // [0,1] border
     vec2 edgeDistPx = min(uv, 1.0 - uv) * uSquareSize;
     if (edgeDistPx.x < 1.2 || edgeDistPx.y < 1.2) {
-      col = mix(col, vec3(0.580, 0.639, 0.722), 0.35);
+      col = mix(col, vec3(0.580, 0.639, 0.722), 0.42);
     }
   }
 
@@ -91,6 +112,55 @@ uniform vec4 uColor;
 out vec4 fragColor;
 void main() {
   fragColor = uColor;
+}
+`;
+
+// Screen-space thick line extrusion shader so UV island borders render wider than 1px under D3D11/ANGLE
+const BORDER_VERT_SRC = `#version 300 es
+precision highp float;
+in vec2 aSegA;
+in vec2 aSegB;
+in vec2 aCorner;
+uniform vec2 uCanvasSize;
+uniform vec2 uOrigin;
+uniform float uSquareSize;
+uniform float uHalfWidthPx;
+out float vDistPx;
+
+vec2 uvToScreen(vec2 uv) {
+  return vec2(uOrigin.x + uv.x * uSquareSize, uOrigin.y + (1.0 - uv.y) * uSquareSize);
+}
+
+void main() {
+  vec2 p0 = uvToScreen(aSegA);
+  vec2 p1 = uvToScreen(aSegB);
+  vec2 d = p1 - p0;
+  float len = length(d);
+  vec2 tangent = len > 0.001 ? d / len : vec2(1.0, 0.0);
+  vec2 normal = vec2(-tangent.y, tangent.x);
+
+  float endSign = aCorner.x * 2.0 - 1.0;
+  float pad = uHalfWidthPx + 0.75;
+  vec2 basePt = mix(p0, p1, aCorner.x);
+  vec2 px = basePt + tangent * (endSign * uHalfWidthPx * 0.65) + normal * (aCorner.y * pad);
+  vDistPx = aCorner.y * pad;
+
+  vec2 ndc = (px / max(uCanvasSize, vec2(1.0))) * 2.0 - 1.0;
+  gl_Position = vec4(ndc.x, -ndc.y, 0.0, 1.0);
+}
+`;
+
+const BORDER_FRAG_SRC = `#version 300 es
+precision highp float;
+in float vDistPx;
+uniform float uHalfWidthPx;
+uniform vec4 uColor;
+out vec4 fragColor;
+void main() {
+  float dist = abs(vDistPx);
+  float alpha = 1.0 - smoothstep(max(0.0, uHalfWidthPx - 0.75), uHalfWidthPx + 0.75, dist);
+  if (alpha <= 0.01) discard;
+  fragColor = vec4(uColor.rgb, uColor.a * alpha);
 }
 `;
 
@@ -142,7 +212,7 @@ function pointInTri(
   return a >= 0 && b >= 0 && c >= 0;
 }
 
-function createCappedAlbedoPreview(tex: THREE.Texture | null): HTMLCanvasElement | null {
+function createCappedTexturePreview(tex: THREE.Texture | null): HTMLCanvasElement | null {
   if (!tex?.image) return null;
   try {
     const img = tex.image as CanvasImageSource & {
@@ -154,7 +224,7 @@ function createCappedAlbedoPreview(tex: THREE.Texture | null): HTMLCanvasElement
     const srcH = img.height || 0;
     if (!srcW || !srcH) return null;
 
-    const maxDim = 512;
+    const maxDim = 1024;
     const scale = Math.min(1, maxDim / Math.max(srcW, srcH));
     const dstW = Math.max(1, Math.round(srcW * scale));
     const dstH = Math.max(1, Math.round(srcH * scale));
@@ -201,14 +271,47 @@ function createCappedAlbedoPreview(tex: THREE.Texture | null): HTMLCanvasElement
   }
 }
 
+function buildBorderQuadBuffer(boundarySegs: Float32Array): Float32Array {
+  const segCount = Math.floor(boundarySegs.length / 4);
+  if (segCount <= 0) return new Float32Array(0);
+  // 6 vertices * 6 floats (aX, aY, bX, bY, cornerU, sideV) per segment
+  const out = new Float32Array(segCount * 36);
+  const corners: Array<[number, number]> = [
+    [0, -1],
+    [1, -1],
+    [1, 1],
+    [0, -1],
+    [1, 1],
+    [0, 1],
+  ];
+  let w = 0;
+  for (let s = 0; s < segCount; s++) {
+    const o = s * 4;
+    const ax = boundarySegs[o];
+    const ay = boundarySegs[o + 1];
+    const bx = boundarySegs[o + 2];
+    const by = boundarySegs[o + 3];
+    for (let c = 0; c < 6; c++) {
+      out[w++] = ax;
+      out[w++] = ay;
+      out[w++] = bx;
+      out[w++] = by;
+      out[w++] = corners[c][0];
+      out[w++] = corners[c][1];
+    }
+  }
+  return out;
+}
+
 interface GlState {
   gl: WebGL2RenderingContext;
   bgProg: WebGLProgram;
   geomProg: WebGLProgram;
+  borderProg: WebGLProgram;
   bgVao: WebGLVertexArrayObject;
   bgVbo: WebGLBuffer;
-  albedoGlTex: WebGLTexture | null;
-  hasAlbedo: boolean;
+  mapGlTex: WebGLTexture | null;
+  hasMap: boolean;
   edgesVao: WebGLVertexArrayObject;
   edgesVbo: WebGLBuffer;
   edgesVertCount: number;
@@ -218,10 +321,13 @@ interface GlState {
   hlEdgeVao: WebGLVertexArrayObject;
   hlEdgeVbo: WebGLBuffer;
   hlEdgeVertCount: number;
+  hlBorderVao: WebGLVertexArrayObject;
+  hlBorderVbo: WebGLBuffer;
+  hlBorderVertCount: number;
 }
 
 export const UVCanvas: React.FC<UVCanvasProps> = React.memo(
-  ({ uv0, uv1, albedoTexture, onSelectIsland }) => {
+  ({ uv0, uv1, mapOptions, onSelectIsland }) => {
     const uvChannel = useAppStore((s) => s.uvChannel);
     const uvBgMode = useAppStore((s) => s.uvBgMode);
     const selectedUvIsland = useAppStore((s) => s.selectedUvIsland);
@@ -231,10 +337,15 @@ export const UVCanvas: React.FC<UVCanvasProps> = React.memo(
 
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const containerRef = useRef<HTMLDivElement | null>(null);
+    const dropdownRef = useRef<HTMLDivElement | null>(null);
     const glStateRef = useRef<GlState | null>(null);
-    const albedoBitmapRef = useRef<HTMLCanvasElement | null>(null);
+    const mapBitmapRef = useRef<HTMLCanvasElement | null>(null);
+    const uploadedTexRef = useRef<THREE.Texture | null>(null);
+    const boundaryFallbackRef = useRef<Float32Array | null>(null);
     const rafPendingRef = useRef(false);
 
+    const [selectedMapId, setSelectedMapId] = useState<string>("albedo");
+    const [mapMenuOpen, setMapMenuOpen] = useState(false);
     const [view, setView] = useState({ zoom: 0.82, panX: 0, panY: 0 });
     const viewRef = useRef(view);
     viewRef.current = view;
@@ -242,6 +353,42 @@ export const UVCanvas: React.FC<UVCanvasProps> = React.memo(
     const dragRef = useRef({ active: false, moved: false, lastX: 0, lastY: 0 });
 
     const activeUv = uvChannel === 1 && uv1?.hasUv1 ? uv1 : uv0;
+
+    const activeMap = useMemo(() => {
+      if (!mapOptions.length) return null;
+      return mapOptions.find((m) => m.id === selectedMapId) ?? mapOptions[0];
+    }, [mapOptions, selectedMapId]);
+
+    useEffect(() => {
+      setSelectedMapId("albedo");
+      setMapMenuOpen(false);
+    }, [uv0]);
+
+    useEffect(() => {
+      if (!mapOptions.length) return;
+      if (!mapOptions.some((m) => m.id === selectedMapId)) {
+        setSelectedMapId(mapOptions[0].id);
+      }
+    }, [mapOptions, selectedMapId]);
+
+    // Close map dropdown when clicking outside or pressing Escape
+    useEffect(() => {
+      if (!mapMenuOpen) return;
+      const onDown = (e: PointerEvent) => {
+        if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+          setMapMenuOpen(false);
+        }
+      };
+      const onKey = (e: KeyboardEvent) => {
+        if (e.key === "Escape") setMapMenuOpen(false);
+      };
+      window.addEventListener("pointerdown", onDown);
+      window.addEventListener("keydown", onKey);
+      return () => {
+        window.removeEventListener("pointerdown", onDown);
+        window.removeEventListener("keydown", onKey);
+      };
+    }, [mapMenuOpen]);
 
     // 1. Initialize WebGL2 once
     useEffect(() => {
@@ -259,6 +406,7 @@ export const UVCanvas: React.FC<UVCanvasProps> = React.memo(
 
       const bgProg = linkGlProgram(gl, BG_VERT_SRC, BG_FRAG_SRC);
       const geomProg = linkGlProgram(gl, UV_GEOM_VERT_SRC, UV_GEOM_FRAG_SRC);
+      const borderProg = linkGlProgram(gl, BORDER_VERT_SRC, BORDER_FRAG_SRC);
 
       const bgVao = gl.createVertexArray()!;
       const bgVbo = gl.createBuffer()!;
@@ -274,7 +422,6 @@ export const UVCanvas: React.FC<UVCanvasProps> = React.memo(
       gl.vertexAttribPointer(bgPosLoc, 2, gl.FLOAT, false, 0, 0);
 
       const geomPosLoc = gl.getAttribLocation(geomProg, "aUv");
-
       const makeDynamicVao = () => {
         const vao = gl.createVertexArray()!;
         const vbo = gl.createBuffer()!;
@@ -288,16 +435,32 @@ export const UVCanvas: React.FC<UVCanvasProps> = React.memo(
       const edges = makeDynamicVao();
       const hlTri = makeDynamicVao();
       const hlEdge = makeDynamicVao();
+
+      const hlBorderVao = gl.createVertexArray()!;
+      const hlBorderVbo = gl.createBuffer()!;
+      gl.bindVertexArray(hlBorderVao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, hlBorderVbo);
+      const locA = gl.getAttribLocation(borderProg, "aSegA");
+      const locB = gl.getAttribLocation(borderProg, "aSegB");
+      const locC = gl.getAttribLocation(borderProg, "aCorner");
+      gl.enableVertexAttribArray(locA);
+      gl.vertexAttribPointer(locA, 2, gl.FLOAT, false, 24, 0);
+      gl.enableVertexAttribArray(locB);
+      gl.vertexAttribPointer(locB, 2, gl.FLOAT, false, 24, 8);
+      gl.enableVertexAttribArray(locC);
+      gl.vertexAttribPointer(locC, 2, gl.FLOAT, false, 24, 16);
+
       gl.bindVertexArray(null);
 
       glStateRef.current = {
         gl,
         bgProg,
         geomProg,
+        borderProg,
         bgVao,
         bgVbo,
-        albedoGlTex: null,
-        hasAlbedo: false,
+        mapGlTex: null,
+        hasMap: false,
         edgesVao: edges.vao,
         edgesVbo: edges.vbo,
         edgesVertCount: 0,
@@ -307,12 +470,15 @@ export const UVCanvas: React.FC<UVCanvasProps> = React.memo(
         hlEdgeVao: hlEdge.vao,
         hlEdgeVbo: hlEdge.vbo,
         hlEdgeVertCount: 0,
+        hlBorderVao,
+        hlBorderVbo,
+        hlBorderVertCount: 0,
       };
 
       return () => {
         const st = glStateRef.current;
         if (!st) return;
-        if (st.albedoGlTex) gl.deleteTexture(st.albedoGlTex);
+        if (st.mapGlTex) gl.deleteTexture(st.mapGlTex);
         gl.deleteBuffer(st.bgVbo);
         gl.deleteVertexArray(st.bgVao);
         gl.deleteBuffer(st.edgesVbo);
@@ -321,8 +487,11 @@ export const UVCanvas: React.FC<UVCanvasProps> = React.memo(
         gl.deleteVertexArray(st.hlTriVao);
         gl.deleteBuffer(st.hlEdgeVbo);
         gl.deleteVertexArray(st.hlEdgeVao);
+        gl.deleteBuffer(st.hlBorderVbo);
+        gl.deleteVertexArray(st.hlBorderVao);
         gl.deleteProgram(st.bgProg);
         gl.deleteProgram(st.geomProg);
+        gl.deleteProgram(st.borderProg);
         glStateRef.current = null;
       };
     }, []);
@@ -357,7 +526,7 @@ export const UVCanvas: React.FC<UVCanvasProps> = React.memo(
         gl.clearColor(0.067, 0.075, 0.094, 1);
         gl.clear(gl.COLOR_BUFFER_BIT);
 
-        // Pass 1: Background + Grid + Albedo preview
+        // Pass 1: Background + Grid + Active PBR Map Preview
         gl.disable(gl.BLEND);
         gl.useProgram(st.bgProg);
         gl.bindVertexArray(st.bgVao);
@@ -369,18 +538,41 @@ export const UVCanvas: React.FC<UVCanvasProps> = React.memo(
           gl.getUniformLocation(st.bgProg, "uBgMode"),
           uvBgMode === "albedo" ? 0 : uvBgMode === "checker" ? 1 : 2
         );
+
+        const texObj = activeMap?.texture ?? null;
+        if (texObj) {
+          texObj.updateMatrix();
+        }
         gl.uniform1i(
-          gl.getUniformLocation(st.bgProg, "uHasAlbedo"),
-          st.hasAlbedo && st.albedoGlTex ? 1 : 0
+          gl.getUniformLocation(st.bgProg, "uHasMap"),
+          st.hasMap && st.mapGlTex ? 1 : 0
         );
-        if (st.hasAlbedo && st.albedoGlTex) {
+        gl.uniform1i(
+          gl.getUniformLocation(st.bgProg, "uTexFlipY"),
+          texObj ? (texObj.flipY ? 1 : 0) : 1
+        );
+        gl.uniform1i(
+          gl.getUniformLocation(st.bgProg, "uChannelMode"),
+          activeMap ? activeMap.channel : -1
+        );
+        gl.uniform1i(
+          gl.getUniformLocation(st.bgProg, "uInvertChannel"),
+          activeMap?.invert ? 1 : 0
+        );
+        gl.uniformMatrix3fv(
+          gl.getUniformLocation(st.bgProg, "uTexMatrix"),
+          false,
+          texObj ? texObj.matrix.elements : [1, 0, 0, 0, 1, 0, 0, 0, 1]
+        );
+
+        if (st.hasMap && st.mapGlTex) {
           gl.activeTexture(gl.TEXTURE0);
-          gl.bindTexture(gl.TEXTURE_2D, st.albedoGlTex);
-          gl.uniform1i(gl.getUniformLocation(st.bgProg, "uAlbedoTex"), 0);
+          gl.bindTexture(gl.TEXTURE_2D, st.mapGlTex);
+          gl.uniform1i(gl.getUniformLocation(st.bgProg, "uMapTex"), 0);
         }
         gl.drawArrays(gl.TRIANGLES, 0, 6);
 
-        // Pass 2: UV Wireframe + Selected Island
+        // Pass 2: UV Wireframe + Selected Island Fill + Subtle Inner Mesh
         gl.enable(gl.BLEND);
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
         gl.useProgram(st.geomProg);
@@ -391,19 +583,41 @@ export const UVCanvas: React.FC<UVCanvasProps> = React.memo(
 
         if (st.edgesVertCount > 0) {
           gl.bindVertexArray(st.edgesVao);
-          gl.uniform4f(colLoc, 0.647, 0.953, 0.988, 0.55); // rgba(165, 243, 252, 0.55)
+          gl.uniform4f(colLoc, 0.490, 0.827, 0.988, 0.72); // crisp cyan #7DD3FC
           gl.drawArrays(gl.LINES, 0, st.edgesVertCount);
         }
         if (st.hlTriVertCount > 0) {
           gl.bindVertexArray(st.hlTriVao);
-          gl.uniform4f(colLoc, 0.961, 0.620, 0.043, 0.25); // rgba(245, 158, 11, 0.25)
+          gl.uniform4f(colLoc, 0.980, 0.800, 0.082, 0.28); // yellow #FACC15 fill
           gl.drawArrays(gl.TRIANGLES, 0, st.hlTriVertCount);
         }
         if (st.hlEdgeVertCount > 0) {
           gl.bindVertexArray(st.hlEdgeVao);
-          gl.uniform4f(colLoc, 0.961, 0.620, 0.043, 0.95); // #F59E0B outline
+          gl.uniform4f(colLoc, 0.992, 0.878, 0.278, 0.52); // subtle warm interior #FDE047
           gl.drawArrays(gl.LINES, 0, st.hlEdgeVertCount);
         }
+
+        // Pass 3: Selected Island Crisp Outer White Border + Dark Contrast Halo
+        if (st.hlBorderVertCount > 0) {
+          gl.useProgram(st.borderProg);
+          gl.bindVertexArray(st.hlBorderVao);
+          gl.uniform2f(gl.getUniformLocation(st.borderProg, "uCanvasSize"), w, h);
+          gl.uniform2f(gl.getUniformLocation(st.borderProg, "uOrigin"), originX, originY);
+          gl.uniform1f(gl.getUniformLocation(st.borderProg, "uSquareSize"), squareSize);
+          const hwLoc = gl.getUniformLocation(st.borderProg, "uHalfWidthPx");
+          const bColLoc = gl.getUniformLocation(st.borderProg, "uColor");
+
+          // Dark contrast halo beneath white perimeter
+          gl.uniform1f(hwLoc, 2.7);
+          gl.uniform4f(bColLoc, 0.04, 0.06, 0.12, 0.85);
+          gl.drawArrays(gl.TRIANGLES, 0, st.hlBorderVertCount);
+
+          // Pure white perimeter line marking where the selected UV island ends
+          gl.uniform1f(hwLoc, 1.55);
+          gl.uniform4f(bColLoc, 1.0, 1.0, 1.0, 1.0);
+          gl.drawArrays(gl.TRIANGLES, 0, st.hlBorderVertCount);
+        }
+
         gl.bindVertexArray(null);
         return;
       }
@@ -416,17 +630,24 @@ export const UVCanvas: React.FC<UVCanvasProps> = React.memo(
       ctx.fillRect(0, 0, w, h);
       ctx.fillStyle = "#171A21";
       ctx.fillRect(originX, originY, squareSize, squareSize);
-      if (uvBgMode === "albedo" && albedoBitmapRef.current) {
-        ctx.globalAlpha = 0.42;
-        ctx.drawImage(albedoBitmapRef.current, originX, originY, squareSize, squareSize);
-        ctx.globalAlpha = 1;
+      if (uvBgMode === "albedo" && mapBitmapRef.current) {
+        ctx.save();
+        ctx.globalAlpha = 0.72;
+        if (activeMap?.texture?.flipY === false) {
+          ctx.translate(originX, originY + squareSize);
+          ctx.scale(1, -1);
+          ctx.drawImage(mapBitmapRef.current, 0, 0, squareSize, squareSize);
+        } else {
+          ctx.drawImage(mapBitmapRef.current, originX, originY, squareSize, squareSize);
+        }
+        ctx.restore();
       }
-      ctx.strokeStyle = "rgba(148, 163, 184, 0.35)";
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.42)";
       ctx.strokeRect(originX, originY, squareSize, squareSize);
       if (activeUv) {
         const uvToX = (u: number) => originX + u * squareSize;
         const uvToY = (vv: number) => originY + (1 - vv) * squareSize;
-        ctx.strokeStyle = "rgba(165, 243, 252, 0.55)";
+        ctx.strokeStyle = "rgba(125, 211, 252, 0.72)";
         ctx.beginPath();
         for (const mesh of activeUv.meshes) {
           const uvs = mesh.uvs;
@@ -457,8 +678,20 @@ export const UVCanvas: React.FC<UVCanvasProps> = React.memo(
           }
         }
         ctx.stroke();
+
+        const bSegs = boundaryFallbackRef.current;
+        if (bSegs && bSegs.length >= 4) {
+          ctx.strokeStyle = "#FFFFFF";
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          for (let i = 0; i < bSegs.length; i += 4) {
+            ctx.moveTo(uvToX(bSegs[i]), uvToY(bSegs[i + 1]));
+            ctx.lineTo(uvToX(bSegs[i + 2]), uvToY(bSegs[i + 3]));
+          }
+          ctx.stroke();
+        }
       }
-    }, [activeUv, selectedMaterialUuid, uvBgMode]);
+    }, [activeMap, activeUv, selectedMaterialUuid, uvBgMode]);
 
     const scheduleDraw = useCallback(() => {
       if (rafPendingRef.current) return;
@@ -469,29 +702,44 @@ export const UVCanvas: React.FC<UVCanvasProps> = React.memo(
       });
     }, [drawNow]);
 
-    // 2. Upload capped <=512x512 Albedo preview ONCE per albedoTexture
+    // 2. Upload active map texture ONCE per unique THREE.Texture object
     useEffect(() => {
-      const bitmap = createCappedAlbedoPreview(albedoTexture);
-      albedoBitmapRef.current = bitmap;
+      const texObj = activeMap?.texture ?? null;
+      if (texObj && texObj === uploadedTexRef.current) {
+        scheduleDraw();
+        return;
+      }
+      uploadedTexRef.current = texObj;
+
+      const bitmap = createCappedTexturePreview(texObj);
+      mapBitmapRef.current = bitmap;
       const st = glStateRef.current;
       if (st) {
         const gl = st.gl;
-        if (!bitmap) {
-          st.hasAlbedo = false;
+        if (!bitmap || !texObj) {
+          st.hasMap = false;
         } else {
-          if (!st.albedoGlTex) st.albedoGlTex = gl.createTexture();
-          gl.bindTexture(gl.TEXTURE_2D, st.albedoGlTex);
+          if (!st.mapGlTex) st.mapGlTex = gl.createTexture();
+          gl.bindTexture(gl.TEXTURE_2D, st.mapGlTex);
           gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+          gl.texParameteri(
+            gl.TEXTURE_2D,
+            gl.TEXTURE_WRAP_S,
+            texObj.wrapS === THREE.RepeatWrapping ? gl.REPEAT : gl.CLAMP_TO_EDGE
+          );
+          gl.texParameteri(
+            gl.TEXTURE_2D,
+            gl.TEXTURE_WRAP_T,
+            texObj.wrapT === THREE.RepeatWrapping ? gl.REPEAT : gl.CLAMP_TO_EDGE
+          );
           gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
           gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
           gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
-          st.hasAlbedo = true;
+          st.hasMap = true;
         }
       }
       scheduleDraw();
-    }, [albedoTexture, scheduleDraw]);
+    }, [activeMap, scheduleDraw]);
 
     // 3. Upload ALL UV edges into GPU VBO ONLY when activeUv or material filter changes
     useEffect(() => {
@@ -546,15 +794,20 @@ export const UVCanvas: React.FC<UVCanvasProps> = React.memo(
       scheduleDraw();
     }, [activeUv, selectedMaterialUuid, scheduleDraw]);
 
-    // 4. Upload selected UV island into highlight VBO ONLY when selection changes
+    // 4. Upload selected UV island fill, interior edges, and outer white boundary VBO
     useEffect(() => {
       const st = glStateRef.current;
-      if (!st) return;
+      if (!st) {
+        boundaryFallbackRef.current = null;
+        return;
+      }
       const gl = st.gl;
 
       if (!activeUv || !selectedUvIsland) {
         st.hlTriVertCount = 0;
         st.hlEdgeVertCount = 0;
+        st.hlBorderVertCount = 0;
+        boundaryFallbackRef.current = null;
         scheduleDraw();
         return;
       }
@@ -564,16 +817,22 @@ export const UVCanvas: React.FC<UVCanvasProps> = React.memo(
       if (!mesh || !tris || tris.length === 0) {
         st.hlTriVertCount = 0;
         st.hlEdgeVertCount = 0;
+        st.hlBorderVertCount = 0;
+        boundaryFallbackRef.current = null;
         scheduleDraw();
         return;
       }
 
-      const triVerts = new Float32Array(tris.length * 6);
-      for (let i = 0; i < tris.length; i++) {
-        const t = tris[i];
+      const uniqueTris = dedupIslandTrianglesByUv(mesh, tris);
+      const triVerts = new Float32Array(uniqueTris.length * 6);
+      for (let i = 0; i < uniqueTris.length; i++) {
+        const t = uniqueTris[i];
         triVerts.set(mesh.uvs.subarray(t * 6, t * 6 + 6), i * 6);
       }
-      const edgeVerts = buildUvEdgesForTriangles(mesh, tris);
+      const edgeVerts = buildUvEdgesForTriangles(mesh, uniqueTris);
+      const boundarySegs = buildUvIslandBoundaryEdges(mesh, uniqueTris);
+      boundaryFallbackRef.current = boundarySegs;
+      const borderQuads = buildBorderQuadBuffer(boundarySegs);
 
       gl.bindBuffer(gl.ARRAY_BUFFER, st.hlTriVbo);
       gl.bufferData(gl.ARRAY_BUFFER, triVerts, gl.DYNAMIC_DRAW);
@@ -583,13 +842,17 @@ export const UVCanvas: React.FC<UVCanvasProps> = React.memo(
       gl.bufferData(gl.ARRAY_BUFFER, edgeVerts, gl.DYNAMIC_DRAW);
       st.hlEdgeVertCount = edgeVerts.length / 2;
 
+      gl.bindBuffer(gl.ARRAY_BUFFER, st.hlBorderVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, borderQuads, gl.DYNAMIC_DRAW);
+      st.hlBorderVertCount = borderQuads.length / 6;
+
       scheduleDraw();
     }, [activeUv, selectedUvIsland, scheduleDraw]);
 
-    // Redraw whenever pan/zoom or bgMode changes
+    // Redraw whenever pan/zoom or bgMode or activeMap changes
     useEffect(() => {
       scheduleDraw();
-    }, [view, uvBgMode, scheduleDraw]);
+    }, [view, uvBgMode, activeMap, scheduleDraw]);
 
     useEffect(() => {
       const container = containerRef.current;
@@ -677,8 +940,8 @@ export const UVCanvas: React.FC<UVCanvasProps> = React.memo(
 
     return (
       <div className="flex flex-col flex-1 min-w-0 min-h-0 bg-[#111318]">
-        {/* UV Panel Header */}
-        <div className="h-9 shrink-0 px-2 bg-[#171A21] border-b border-[#2A2F3A] flex items-center justify-between gap-1.5 text-xs whitespace-nowrap overflow-hidden">
+        {/* UV Panel Header (overflow visible so map switcher dropdown never clips) */}
+        <div className="relative z-30 h-9 shrink-0 px-2 bg-[#171A21] border-b border-[#2A2F3A] flex items-center justify-between gap-1.5 text-xs whitespace-nowrap">
           <div className="flex items-center gap-1.5 min-w-0 shrink-0">
             <span className="font-mono font-semibold text-gray-200 text-[11px] shrink-0">
               UV{uvChannel}
@@ -702,17 +965,93 @@ export const UVCanvas: React.FC<UVCanvasProps> = React.memo(
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
-            <div className="flex rounded-md bg-[#121418] p-0.5 border border-[#2A2F3A]">
+            <div className="relative flex rounded-md bg-[#121418] p-0.5 border border-[#2A2F3A]">
+              {/* PBR Map Selector Dropdown */}
+              <div ref={dropdownRef} className="relative flex items-center">
+                <button
+                  type="button"
+                  data-testid="uv-map-selector"
+                  disabled={!mapOptions.length}
+                  title="Selecionar mapa PBR de fundo (Albedo, Normal, ORM...)"
+                  onClick={() => {
+                    if (uvBgMode !== "albedo") {
+                      setUvBgMode("albedo");
+                      if (mapOptions.length > 1) setMapMenuOpen(true);
+                    } else if (mapOptions.length > 0) {
+                      setMapMenuOpen((o) => !o);
+                    }
+                  }}
+                  className={`flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] transition whitespace-nowrap ${
+                    !mapOptions.length
+                      ? "text-gray-600 cursor-not-allowed"
+                      : uvBgMode === "albedo"
+                        ? "bg-[#262C38] text-white cursor-pointer"
+                        : "text-gray-400 hover:text-gray-200 cursor-pointer"
+                  }`}
+                >
+                  <span>{activeMap ? activeMap.shortLabel : "Mapa"}</span>
+                  {mapOptions.length > 0 && <ChevronDown className="w-2.5 h-2.5 opacity-75" />}
+                </button>
+
+                {mapMenuOpen && mapOptions.length > 0 && (
+                  <div className="absolute right-0 top-full mt-1.5 w-60 max-h-72 overflow-y-auto rounded-lg bg-[#1A1D24] border border-[#2A2F3A] shadow-2xl py-1 z-50">
+                    <div className="px-2.5 py-1 text-[9px] font-semibold tracking-wider text-gray-500 uppercase border-b border-[#252A34]">
+                      Mapa de Fundo UV
+                    </div>
+                    {mapOptions.map((opt) => {
+                      const isActive = opt.id === activeMap?.id && uvBgMode === "albedo";
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          data-uv-map-id={opt.id}
+                          onClick={() => {
+                            setSelectedMapId(opt.id);
+                            setUvBgMode("albedo");
+                            setMapMenuOpen(false);
+                          }}
+                          className={`w-full flex items-center gap-2 px-2.5 py-1.5 text-left text-[11px] transition cursor-pointer ${
+                            isActive
+                              ? "bg-[#262C38] text-[#7DD3FC] font-medium"
+                              : "text-gray-300 hover:bg-[#222733] hover:text-white"
+                          }`}
+                        >
+                          <span className="w-5 h-5 rounded bg-[#111318] border border-[#2A2F3A] overflow-hidden shrink-0 flex items-center justify-center text-[9px] font-mono text-gray-400">
+                            {opt.channel >= 0 ? (
+                              ["R", "G", "B", "A"][opt.channel]
+                            ) : opt.thumbUrl ? (
+                              <img
+                                src={opt.thumbUrl}
+                                alt={opt.shortLabel}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              opt.shortLabel.slice(0, 1)
+                            )}
+                          </span>
+                          <span className="truncate flex-1">{opt.label}</span>
+                          {isActive && (
+                            <span className="w-1.5 h-1.5 rounded-full bg-[#38BDF8] shrink-0" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
               {(
                 [
-                  { id: "albedo", label: "Albedo" },
                   { id: "checker", label: "Checker" },
                   { id: "grid", label: "Grade" },
                 ] as const
               ).map((opt) => (
                 <button
                   key={opt.id}
-                  onClick={() => setUvBgMode(opt.id)}
+                  onClick={() => {
+                    setMapMenuOpen(false);
+                    setUvBgMode(opt.id);
+                  }}
                   className={`px-1.5 py-0.5 rounded text-[10px] cursor-pointer transition whitespace-nowrap ${
                     uvBgMode === opt.id
                       ? "bg-[#262C38] text-white"
@@ -746,6 +1085,7 @@ export const UVCanvas: React.FC<UVCanvasProps> = React.memo(
           {activeUv?.hasUv0 && (
             <div className="pointer-events-none absolute bottom-3 left-3 px-2.5 py-1 rounded-md bg-[#1A1D24]/85 border border-[#2A2F3A] text-[11px] font-mono text-gray-300">
               {activeUv.totalIslands} ilhas · {activeUv.coveragePct}%{activeUv.hasUdim ? " · UDIM" : ""}
+              {selectedUvIsland ? " · Ilha selecionada" : ""}
             </div>
           )}
           {!activeUv?.hasUv0 && (

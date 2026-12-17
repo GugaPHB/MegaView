@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { channelIndex, PACKING_PRESETS } from "../lib/packingPresets";
 import type {
   DecodedTextureData,
   FileContext,
@@ -40,6 +41,16 @@ export interface ChannelStripThumb {
   mode: ShadingMode;
   label: string;
   dataUrl: string;
+}
+
+export interface UvBackgroundMapOption {
+  id: string;
+  label: string;
+  shortLabel: string;
+  texture: THREE.Texture;
+  channel: -1 | 0 | 1 | 2 | 3; // -1 = RGB full color; 0..3 = single channel in grayscale
+  invert?: boolean;
+  thumbUrl?: string | null;
 }
 
 export class Viewer3D {
@@ -174,7 +185,7 @@ export class Viewer3D {
     stats: MeshStats;
     uv0: UvSceneData;
     uv1: UvSceneData;
-    albedoPreviewTex: THREE.Texture | null;
+    mapOptions: UvBackgroundMapOption[];
   }> {
     this.clearCurrentModel();
 
@@ -215,19 +226,145 @@ export class Viewer3D {
 
     const materials = this.shading.summarizeMaterials();
     const stats = this.computeStats(uv0, uv1, materials.length);
-
-    let albedoPreviewTex: THREE.Texture | null = null;
-    for (const mat of materials) {
-      const tex = this.shading.getSlotTexture(mat.uuid, "albedo");
-      if (tex) {
-        albedoPreviewTex = tex;
-        break;
-      }
-    }
+    const mapOptions = this.getUvMapOptions(null, materials);
 
     this.markShadowDirty();
     this.invalidate();
-    return { materials, stats, uv0, uv1, albedoPreviewTex };
+    return { materials, stats, uv0, uv1, mapOptions };
+  }
+
+  public getUvMapOptions(
+    selectedMaterialUuid: string | null,
+    precomputedMaterials?: MaterialSummary[]
+  ): UvBackgroundMapOption[] {
+    const mats = precomputedMaterials ?? this.shading.summarizeMaterials();
+    if (!mats.length) return [];
+
+    const ordered = selectedMaterialUuid
+      ? mats.filter((m) => m.uuid === selectedMaterialUuid)
+      : [...mats].sort((a, b) => b.triangles - a.triangles);
+    if (!ordered.length) return [];
+
+    const options: UvBackgroundMapOption[] = [];
+    const seenIds = new Set<string>();
+    const pushUnique = (opt: UvBackgroundMapOption) => {
+      if (seenIds.has(opt.id)) return;
+      seenIds.add(opt.id);
+      options.push(opt);
+    };
+
+    const findSlot = (
+      kind: MaterialSlotKind
+    ): { mat: MaterialSummary; slot: MaterialSlotSummary; tex: THREE.Texture } | null => {
+      for (const m of ordered) {
+        const slot = m.slots.find((s) => s.kind === kind && s.hasTexture);
+        if (!slot) continue;
+        const tex = this.shading.getSlotTexture(m.uuid, kind);
+        if (tex) return { mat: m, slot, tex };
+      }
+      return null;
+    };
+
+    const albedoHit = findSlot("albedo");
+    if (albedoHit) {
+      pushUnique({
+        id: "albedo",
+        label: albedoHit.slot.textureName ? `Albedo · ${albedoHit.slot.textureName}` : "Albedo",
+        shortLabel: "Albedo",
+        texture: albedoHit.tex,
+        channel: -1,
+        thumbUrl: albedoHit.slot.thumbUrl,
+      });
+    }
+
+    const normalHit = findSlot("normal");
+    if (normalHit) {
+      pushUnique({
+        id: "normal",
+        label: normalHit.slot.textureName ? `Normal · ${normalHit.slot.textureName}` : "Normal",
+        shortLabel: "Normal",
+        texture: normalHit.tex,
+        channel: -1,
+        thumbUrl: normalHit.slot.thumbUrl,
+      });
+    }
+
+    const packedHit = findSlot("packed");
+    if (packedHit) {
+      const preset = PACKING_PRESETS[packedHit.mat.packingPreset];
+      const badge = preset.badge || "ORM";
+      const chBadge = (c: "r" | "g" | "b" | "a") => c.toUpperCase();
+      pushUnique({
+        id: "packed",
+        label: `${badge} (RGB)`,
+        shortLabel: badge,
+        texture: packedHit.tex,
+        channel: -1,
+        thumbUrl: packedHit.slot.thumbUrl,
+      });
+
+      const mapping = packedHit.mat.mapping;
+      if (mapping.ao !== "none") {
+        pushUnique({
+          id: "packed:ao",
+          label: `${badge} · ${chBadge(mapping.ao)} (AO)`,
+          shortLabel: `${badge}·AO`,
+          texture: packedHit.tex,
+          channel: channelIndex(mapping.ao) as 0 | 1 | 2 | 3,
+          thumbUrl: packedHit.slot.thumbUrl,
+        });
+      }
+      if (mapping.roughness !== "none") {
+        pushUnique({
+          id: "packed:roughness",
+          label: `${badge} · ${chBadge(mapping.roughness)} (Roughness${mapping.invertRoughness ? " Inv" : ""})`,
+          shortLabel: `${badge}·Rgh`,
+          texture: packedHit.tex,
+          channel: channelIndex(mapping.roughness) as 0 | 1 | 2 | 3,
+          invert: mapping.invertRoughness,
+          thumbUrl: packedHit.slot.thumbUrl,
+        });
+      }
+      if (mapping.metalness !== "none") {
+        pushUnique({
+          id: "packed:metalness",
+          label: `${badge} · ${chBadge(mapping.metalness)} (Metalness)`,
+          shortLabel: `${badge}·Met`,
+          texture: packedHit.tex,
+          channel: channelIndex(mapping.metalness) as 0 | 1 | 2 | 3,
+          thumbUrl: packedHit.slot.thumbUrl,
+        });
+      }
+    }
+
+    for (const kind of ["roughness", "metalness", "ao", "emissive", "opacity"] as const) {
+      const hit = findSlot(kind);
+      if (!hit) continue;
+      const shortMap: Record<typeof kind, string> = {
+        roughness: "Rough",
+        metalness: "Metal",
+        ao: "AO",
+        emissive: "Emissive",
+        opacity: "Opacity",
+      };
+      const labelMap: Record<typeof kind, string> = {
+        roughness: "Roughness",
+        metalness: "Metalness",
+        ao: "Ambient Occlusion",
+        emissive: "Emissive",
+        opacity: "Opacity",
+      };
+      pushUnique({
+        id: kind,
+        label: hit.slot.textureName ? `${labelMap[kind]} · ${hit.slot.textureName}` : labelMap[kind],
+        shortLabel: shortMap[kind],
+        texture: hit.tex,
+        channel: -1,
+        thumbUrl: hit.slot.thumbUrl,
+      });
+    }
+
+    return options;
   }
 
   private computeStats(uv0: UvSceneData, uv1: UvSceneData, matCount: number): MeshStats {
@@ -445,6 +582,17 @@ export class Viewer3D {
     const index = srcGeom.index;
     const positions = new Float32Array(tris.length * 9);
 
+    // Track UV-edge frequency among island triangles to find the island's outer white border in 3D
+    const uvAttr = (uvChannel === 1 ? srcGeom.attributes.uv1 : srcGeom.attributes.uv) as
+      | THREE.BufferAttribute
+      | undefined;
+    const edgeCounts = new Map<string, number>();
+    const edgePos3d = new Map<string, [number, number, number, number, number, number]>();
+    const uvVKey = (vi: number) =>
+      uvAttr
+        ? `${Math.round(uvAttr.getX(vi) * 10000)},${Math.round(uvAttr.getY(vi) * 10000)}`
+        : `${vi}`;
+
     for (let i = 0; i < tris.length; i++) {
       const t = tris[i];
       const i0 = index ? index.getX(t * 3) : t * 3;
@@ -460,14 +608,37 @@ export class Viewer3D {
       positions[i * 9 + 6] = posAttr.getX(i2);
       positions[i * 9 + 7] = posAttr.getY(i2);
       positions[i * 9 + 8] = posAttr.getZ(i2);
+
+      const pairs: Array<[number, number]> = [
+        [i0, i1],
+        [i1, i2],
+        [i2, i0],
+      ];
+      for (const [va, vb] of pairs) {
+        const ka = uvVKey(va);
+        const kb = uvVKey(vb);
+        if (ka === kb) continue;
+        const ek = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
+        edgeCounts.set(ek, (edgeCounts.get(ek) ?? 0) + 1);
+        if (!edgePos3d.has(ek)) {
+          edgePos3d.set(ek, [
+            posAttr.getX(va),
+            posAttr.getY(va),
+            posAttr.getZ(va),
+            posAttr.getX(vb),
+            posAttr.getY(vb),
+            posAttr.getZ(vb),
+          ]);
+        }
+      }
     }
 
     const hlGeom = new THREE.BufferGeometry();
     hlGeom.setAttribute("position", new THREE.BufferAttribute(positions, 3));
     const hlMat = new THREE.MeshBasicMaterial({
-      color: 0xf59e0b,
+      color: 0xfacc15,
       transparent: true,
-      opacity: 0.34,
+      opacity: 0.28,
       depthTest: true,
       depthWrite: false,
       polygonOffset: true,
@@ -479,6 +650,34 @@ export class Viewer3D {
     (targetMesh as THREE.Mesh).updateWorldMatrix(true, false);
     hlMesh.applyMatrix4((targetMesh as THREE.Mesh).matrixWorld);
     this.highlightGroup.add(hlMesh);
+
+    const borderBuf = new Float32Array(edgeCounts.size * 6);
+    let bw = 0;
+    for (const [ek, count] of edgeCounts.entries()) {
+      if (count !== 1) continue;
+      const p = edgePos3d.get(ek)!;
+      borderBuf[bw++] = p[0];
+      borderBuf[bw++] = p[1];
+      borderBuf[bw++] = p[2];
+      borderBuf[bw++] = p[3];
+      borderBuf[bw++] = p[4];
+      borderBuf[bw++] = p[5];
+    }
+    if (bw > 0) {
+      const borderGeom = new THREE.BufferGeometry();
+      borderGeom.setAttribute("position", new THREE.BufferAttribute(borderBuf.subarray(0, bw), 3));
+      const borderMat = new THREE.LineBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.95,
+        depthTest: true,
+      });
+      const borderLines = new THREE.LineSegments(borderGeom, borderMat);
+      borderLines.renderOrder = 2;
+      borderLines.applyMatrix4((targetMesh as THREE.Mesh).matrixWorld);
+      this.highlightGroup.add(borderLines);
+    }
+
     this.invalidate();
   }
 
