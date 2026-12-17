@@ -1,14 +1,17 @@
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { AlertCircle, Loader2, X } from "lucide-react";
 import { getLaunchFile, isTauriRuntime, openFileWithDialog } from "./lib/protocol";
+import { isCloseGuardBypassed } from "./lib/windowClose";
 import { useAppStore } from "./store/useAppStore";
 import { TopBar } from "./components/TopBar";
 import { WelcomeScreen } from "./components/WelcomeScreen";
 import { View2D } from "./components/View2D/View2D";
 import { View3D } from "./components/View3D/View3D";
 import { SettingsModal } from "./components/SettingsModal";
+import { UnsavedChangesModal } from "./components/UnsavedChangesModal";
 
 export function App() {
   const viewMode = useAppStore((s) => s.viewMode);
@@ -44,7 +47,27 @@ export function App() {
       }
     });
 
+    let disposed = false;
+    let unlistenCloseFn: (() => void) | null = null;
+    void getCurrentWindow()
+      .onCloseRequested((event) => {
+        if (isCloseGuardBypassed()) return;
+        const state = useAppStore.getState();
+        if (state.viewMode === "2d" && state.isDirty2D) {
+          event.preventDefault();
+          if (!state.pendingUnsavedAction) {
+            state.setPendingUnsavedAction({ kind: "close" });
+          }
+        }
+      })
+      .then((fn) => {
+        if (disposed) fn();
+        else unlistenCloseFn = fn;
+      });
+
     return () => {
+      disposed = true;
+      unlistenCloseFn?.();
       void unlistenOpen.then((fn) => fn());
       void unlistenDrop.then((fn) => fn());
     };
@@ -53,6 +76,9 @@ export function App() {
   // Global shortcuts: Ctrl+O open dialog + ArrowLeft / ArrowRight folder navigation
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (useAppStore.getState().pendingUnsavedAction !== null) {
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "o") {
         e.preventDefault();
         void openFileWithDialog(openFilePath, setError);
@@ -84,6 +110,7 @@ export function App() {
       {viewMode === "3d" && <View3D />}
 
       <SettingsModal />
+      <UnsavedChangesModal />
 
       {/* Drag & Drop Global Overlay */}
       {draggingOver && (

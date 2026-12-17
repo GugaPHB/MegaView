@@ -40,6 +40,10 @@ function saveRecentFiles(list: RecentFileEntry[]) {
   }
 }
 
+export type PendingUnsavedAction =
+  | { kind: "close" }
+  | { kind: "open_file"; path: string; keepReturnTo3D?: boolean };
+
 export interface AppState {
   activeFile: FileContext | null;
   viewMode: ViewMode;
@@ -47,6 +51,9 @@ export interface AppState {
   error: string | null;
   recentFiles: RecentFileEntry[];
   settingsOpen: boolean;
+  pendingUnsavedAction: PendingUnsavedAction | null;
+  saveHandler2D: ((saveAs: boolean) => Promise<boolean>) | null;
+  canOverwrite2D: boolean;
 
   // Bridge from 3D slot -> 2D Inspector
   returnTo3DPath: string | null;
@@ -111,11 +118,16 @@ export interface AppState {
   selectedUvIsland: { meshUuid: string; islandId: number } | null;
 
   // Actions
-  openFilePath: (path: string, opts?: { keepReturnTo3D?: boolean }) => Promise<void>;
+  openFilePath: (path: string, opts?: { keepReturnTo3D?: boolean; force?: boolean }) => Promise<void>;
   openEmbeddedTextureIn2D: (tex: DecodedTextureData) => void;
   returnTo3D: () => Promise<void>;
   navigateSibling: (delta: -1 | 1) => Promise<void>;
   setSettingsOpen: (open: boolean) => void;
+  setPendingUnsavedAction: (action: PendingUnsavedAction | null) => void;
+  registerSaveHandler2D: (
+    handler: ((saveAs: boolean) => Promise<boolean>) | null,
+    canOverwrite: boolean
+  ) => void;
   setError: (err: string | null) => void;
   setLoading: (loading: boolean) => void;
 
@@ -178,6 +190,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   error: null,
   recentFiles: loadRecentFiles(),
   settingsOpen: false,
+  pendingUnsavedAction: null,
+  saveHandler2D: null,
+  canOverwrite2D: false,
 
   returnTo3DPath: null,
   embedded2DTexture: null,
@@ -231,7 +246,18 @@ export const useAppStore = create<AppState>((set, get) => ({
   selectedUvIsland: null,
 
   openFilePath: async (path, opts) => {
-    set({ loading: true, error: null });
+    if (!opts?.force && get().viewMode === "2d" && get().isDirty2D) {
+      set({
+        pendingUnsavedAction: {
+          kind: "open_file",
+          path,
+          keepReturnTo3D: opts?.keepReturnTo3D,
+        },
+      });
+      return;
+    }
+
+    set({ loading: true, error: null, pendingUnsavedAction: null });
     try {
       const ctx = await inspectFile(path);
       if (ctx.kind === "unsupported") {
@@ -343,6 +369,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   setSettingsOpen: (open) => set({ settingsOpen: open }),
+  setPendingUnsavedAction: (pendingUnsavedAction) => set({ pendingUnsavedAction }),
+  registerSaveHandler2D: (saveHandler2D, canOverwrite2D) =>
+    set({ saveHandler2D, canOverwrite2D }),
   setError: (error) => set({ error }),
   setLoading: (loading) => set({ loading }),
 

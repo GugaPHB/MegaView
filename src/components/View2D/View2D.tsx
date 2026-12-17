@@ -191,6 +191,7 @@ export const View2D: React.FC = () => {
     setHoverPixel,
     setEditStatus2D,
     setImageMeta2D,
+    registerSaveHandler2D,
     setError,
   } = useAppStore();
 
@@ -409,17 +410,32 @@ export const View2D: React.FC = () => {
     }
   }, [activeTool, editMode, cropBox]);
 
+  const canOverwrite2D = Boolean(
+    activeFile?.kind === "2d" &&
+      !embedded2DTexture &&
+      /\.(png|jpe?g|webp|tga|bmp)$/i.test(activeFile.path)
+  );
+
   const handleSave = useCallback(
-    async (saveAs = false) => {
+    async (saveAs = false): Promise<boolean> => {
       const editor = editorRef.current;
-      if (!editor || !loadedTexRef.current) return;
+      if (!editor || !loadedTexRef.current) return false;
       const buf = editor.getBuffer();
 
       let targetPath = activeFile?.kind === "2d" && !embedded2DTexture ? activeFile.path : null;
       const writableExt = targetPath ? /\.(png|jpe?g|webp|tga|bmp)$/i.test(targetPath) : false;
       if (saveAs || !targetPath || !writableExt) {
+        const stem = loadedTexRef.current.sourceName.replace(/\.[^.]+$/, "");
+        const defaultName = `${stem}_copy.png`;
+        let defaultPath = defaultName;
+        if (targetPath) {
+          const lastSep = Math.max(targetPath.lastIndexOf("\\"), targetPath.lastIndexOf("/"));
+          if (lastSep > 0) {
+            defaultPath = `${targetPath.slice(0, lastSep + 1)}${defaultName}`;
+          }
+        }
         const chosen = await saveDialog({
-          defaultPath: loadedTexRef.current.sourceName.replace(/\.[^.]+$/, "") + "_edited.png",
+          defaultPath,
           filters: [
             { name: "PNG (RGBA)", extensions: ["png"] },
             { name: "TGA (RGBA)", extensions: ["tga"] },
@@ -428,22 +444,31 @@ export const View2D: React.FC = () => {
             { name: "BMP", extensions: ["bmp"] },
           ],
         });
-        if (!chosen) return;
+        if (!chosen) return false;
         targetPath = chosen;
       }
 
       try {
         const saved = await saveEditedImage(targetPath, buf.width, buf.height, buf.data);
-        editor.dirty = false;
+        editor.markSaved();
         setEditStatus2D(editor.getStatus());
         setSaveToast(`Salvo: ${saved.split(/[\\/]/).pop()}`);
         setTimeout(() => setSaveToast(null), 2500);
+        return true;
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
+        return false;
       }
     },
     [activeFile, embedded2DTexture, setEditStatus2D, setError]
   );
+
+  useEffect(() => {
+    registerSaveHandler2D(handleSave, canOverwrite2D);
+    return () => {
+      registerSaveHandler2D(null, false);
+    };
+  }, [handleSave, canOverwrite2D, registerSaveHandler2D]);
 
   const handleUndo = useCallback(() => {
     const res = editorRef.current?.undo();
@@ -470,6 +495,9 @@ export const View2D: React.FC = () => {
   // Keyboard shortcuts for 2D mode
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (useAppStore.getState().pendingUnsavedAction !== null) {
+        return;
+      }
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) {
         return;
       }

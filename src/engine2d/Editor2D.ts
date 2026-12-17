@@ -15,6 +15,7 @@ export class Editor2D {
   private height = 1;
   private undoStack: Snapshot[] = [];
   private redoStack: Snapshot[] = [];
+  private savedUndoDepth: number | null = 0;
   public dirty = false;
 
   constructor() {
@@ -43,10 +44,14 @@ export class Editor2D {
     this.ctx.putImageData(imgData, 0, 0);
     this.undoStack = [];
     this.redoStack = [];
+    this.savedUndoDepth = 0;
     this.dirty = false;
   }
 
   private pushUndo() {
+    if (this.savedUndoDepth !== null && this.undoStack.length < this.savedUndoDepth) {
+      this.savedUndoDepth = null;
+    }
     const imgData = this.ctx.getImageData(0, 0, this.width, this.height);
     this.undoStack.push({
       width: this.width,
@@ -55,9 +60,21 @@ export class Editor2D {
     });
     if (this.undoStack.length > MAX_UNDO) {
       this.undoStack.shift();
+      if (this.savedUndoDepth !== null) {
+        this.savedUndoDepth = this.savedUndoDepth > 0 ? this.savedUndoDepth - 1 : null;
+      }
     }
     this.redoStack = [];
     this.dirty = true;
+  }
+
+  public markSaved(): void {
+    this.savedUndoDepth = this.undoStack.length;
+    this.dirty = false;
+  }
+
+  private syncDirtyFlag(): void {
+    this.dirty = this.savedUndoDepth === null || this.undoStack.length !== this.savedUndoDepth;
   }
 
   public getStatus() {
@@ -83,7 +100,7 @@ export class Editor2D {
     const cur = this.getBuffer();
     this.redoStack.push(cur);
     this.applySnapshot(prev);
-    this.dirty = this.undoStack.length > 0;
+    this.syncDirtyFlag();
     return this.getBuffer();
   }
 
@@ -93,7 +110,7 @@ export class Editor2D {
     const cur = this.getBuffer();
     this.undoStack.push(cur);
     this.applySnapshot(next);
-    this.dirty = true;
+    this.syncDirtyFlag();
     return this.getBuffer();
   }
 

@@ -385,6 +385,7 @@ export const TopBar: React.FC = () => {
             <Square className="w-3 h-3" />
           </button>
           <button
+            data-testid="titlebar-close"
             onClick={handleClose}
             title="Fechar"
             className="w-9 h-9 flex items-center justify-center text-gray-400 hover:text-white hover:bg-red-600/85 rounded cursor-pointer"
