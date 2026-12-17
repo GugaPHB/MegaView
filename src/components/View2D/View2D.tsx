@@ -30,10 +30,12 @@ import {
 import { save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { Editor2D } from "../../engine2d/Editor2D";
 import { generateChannelThumbnails, TextureCanvas2D } from "../../engine2d/TextureCanvas2D";
+import { copyTextToClipboard } from "../../lib/colorUtils";
 import { PACKING_PRESETS, PACKING_PRESET_LIST } from "../../lib/packingPresets";
 import { fetchDecodedImage, saveEditedImage } from "../../lib/protocol";
 import { useAppStore } from "../../store/useAppStore";
-import type { Bg2DMode, ChannelId, DecodedTextureData, EditTool } from "../../types/megaview";
+import type { Bg2DMode, ChannelId, DecodedTextureData, EditTool, PixelReadout } from "../../types/megaview";
+import { ContextMenu2D } from "./ContextMenu2D";
 
 interface CropBox {
   x: number;
@@ -214,6 +216,14 @@ export const View2D: React.FC = () => {
   const [resizeH, setResizeH] = useState(0);
   const [resizeLock, setResizeLock] = useState(true);
   const [saveToast, setSaveToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    localX: number;
+    localY: number;
+    pixel: PixelReadout | null;
+  } | null>(null);
   const [textDraft, setTextDraft] = useState<{
     texX: number;
     texY: number;
@@ -221,6 +231,17 @@ export const View2D: React.FC = () => {
     screenY: number;
     value: string;
   } | null>(null);
+
+  const showToast = useCallback((msg: string, ms = 2400) => {
+    setSaveToast(msg);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setSaveToast(null);
+      toastTimerRef.current = null;
+    }, ms);
+  }, []);
 
   const dragState = useRef<{
     mode: "none" | "pan" | "stroke" | "shape" | "crop_new" | "crop_move";
@@ -300,6 +321,7 @@ export const View2D: React.FC = () => {
     });
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      setContextMenu(null);
       const factor = e.deltaY < 0 ? 1.14 : 1 / 1.14;
       glEngineRef.current?.zoomAt(factor, e.clientX, e.clientY);
     };
@@ -311,6 +333,7 @@ export const View2D: React.FC = () => {
     return () => {
       ro.disconnect();
       if (container) container.removeEventListener("wheel", onWheel);
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
       cropDragCleanupRef.current?.();
       engine.dispose();
       glEngineRef.current = null;
@@ -340,6 +363,7 @@ export const View2D: React.FC = () => {
         thumbs
       );
       setEditStatus2D({ isDirty: false, canUndo: false, canRedo: false });
+      setContextMenu(null);
       setCropBox(null);
       setTextDraft(null);
       setResizeW(tex.width);
@@ -452,15 +476,14 @@ export const View2D: React.FC = () => {
         const saved = await saveEditedImage(targetPath, buf.width, buf.height, buf.data);
         editor.markSaved();
         setEditStatus2D(editor.getStatus());
-        setSaveToast(`Salvo: ${saved.split(/[\\/]/).pop()}`);
-        setTimeout(() => setSaveToast(null), 2500);
+        showToast(`Salvo: ${saved.split(/[\\/]/).pop()}`, 2500);
         return true;
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
         return false;
       }
     },
-    [activeFile, embedded2DTexture, setEditStatus2D, setError]
+    [activeFile, embedded2DTexture, setEditStatus2D, setError, showToast]
   );
 
   useEffect(() => {
@@ -485,12 +508,11 @@ export const View2D: React.FC = () => {
     if (!blob || !navigator.clipboard?.write) return;
     try {
       await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-      setSaveToast("Copiado para a área de transferência");
-      setTimeout(() => setSaveToast(null), 2200);
+      showToast("Copiado para a área de transferência", 2200);
     } catch {
       // Clipboard API may fail if permission denied
     }
-  }, []);
+  }, [showToast]);
 
   // Keyboard shortcuts for 2D mode
   useEffect(() => {
@@ -644,14 +666,17 @@ export const View2D: React.FC = () => {
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    // Right button is reserved for the context menu & pixel color picker (never pan/draw)
+    if (e.button === 2) return;
+
     const isCropOverlayTarget =
       e.target instanceof HTMLElement && Boolean(e.target.closest("[data-crop-overlay]"));
     if (e.target !== canvasRef.current && !isCropOverlayTarget) return;
     const engine = glEngineRef.current;
     if (!engine) return;
 
-    // Middle click, right click, Space+left, or Select tool -> Pan
-    if (e.button === 1 || e.button === 2 || spaceDown || !editMode || activeTool === "select") {
+    // Middle click, Space+left, View mode, or Select tool -> Pan
+    if (e.button === 1 || spaceDown || !editMode || activeTool === "select") {
       dragState.current = {
         mode: "pan",
         startX: e.clientX,
@@ -931,6 +956,43 @@ export const View2D: React.FC = () => {
       });
     },
     [cropBox, startCropDragSession]
+  );
+
+  const sampledReticle = useMemo(() => {
+    if (!contextMenu?.pixel || !glEngineRef.current || !loadedTexRef.current) return null;
+    if (tileMode === 1) {
+      return texelToScreen(contextMenu.pixel.x + 0.5, contextMenu.pixel.y + 0.5);
+    }
+    return { x: contextMenu.localX, y: contextMenu.localY };
+  }, [contextMenu, texelToScreen, tileMode, zoom2D, pan2D, viewportTick]);
+
+  const handleContextMenu = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const engine = glEngineRef.current;
+    const rect = containerRef.current?.getBoundingClientRect();
+    const sampled = engine?.readTexelAt(e.clientX, e.clientY) ?? null;
+    setContextMenu({
+      x: e.clientX,
+      y: e.clientY,
+      localX: rect ? e.clientX - rect.left : 0,
+      localY: rect ? e.clientY - rect.top : 0,
+      pixel: sampled,
+    });
+  }, []);
+
+  const handleCopyColorValue = useCallback(
+    async (label: string, value: string) => {
+      setContextMenu(null);
+      const ok = await copyTextToClipboard(value);
+      if (ok) {
+        const short = value.length > 36 ? `${label}` : `${label}: ${value}`;
+        showToast(`Copiado — ${short}`);
+      } else {
+        setError("Não foi possível acessar a área de transferência.");
+      }
+    },
+    [setError, showToast]
   );
 
   const presetInfo = PACKING_PRESETS[packingPreset2D];
@@ -1228,7 +1290,7 @@ export const View2D: React.FC = () => {
           onPointerUp={handlePointerUp}
           onPointerLeave={() => setHoverPixel(null)}
           onDoubleClick={() => glEngineRef.current?.fitToViewport()}
-          onContextMenu={(e) => e.preventDefault()}
+          onContextMenu={handleContextMenu}
           className={`relative flex-1 min-w-0 overflow-hidden ${
             spaceDown || !editMode || activeTool === "select"
               ? "cursor-grab active:cursor-grabbing"
@@ -1240,6 +1302,15 @@ export const View2D: React.FC = () => {
             ref={overlayCanvasRef}
             className="pointer-events-none absolute inset-0 w-full h-full"
           />
+
+          {/* Sampled pixel indicator while context menu is open */}
+          {sampledReticle && (
+            <div
+              data-testid="sampled-pixel-reticle"
+              style={{ left: sampledReticle.x, top: sampledReticle.y }}
+              className="pointer-events-none absolute z-30 w-4 h-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_0_1px_rgba(0,0,0,0.9),0_0_10px_rgba(56,189,248,0.85)]"
+            />
+          )}
 
           {/* Interactive Crop Box Overlay */}
           {cropScreenRect && editMode && activeTool === "crop" && (
@@ -1625,7 +1696,7 @@ export const View2D: React.FC = () => {
             </>
           ) : (
             <span className="text-gray-500">
-              Roda do mouse: Zoom · Arrastar: Mover · 1–4: Isolar R/G/B/A · 0: Reset
+              Roda: Zoom · Esq./Meio: Mover · Botão dir.: Menu &amp; Copiar Cor · 1–4: R/G/B/A
             </span>
           )}
         </div>
@@ -1648,6 +1719,48 @@ export const View2D: React.FC = () => {
           </button>
         </div>
       </footer>
+
+      {/* 2D Right-Click Context Menu */}
+      {contextMenu && (
+        <ContextMenu2D
+          x={contextMenu.x}
+          y={contextMenu.y}
+          pixel={contextMenu.pixel}
+          canOverwrite={canOverwrite2D}
+          editMode={editMode}
+          onClose={() => setContextMenu(null)}
+          onCopyText={(label, val) => void handleCopyColorValue(label, val)}
+          onPickBrushColor={(hex) => {
+            setBrushColor(hex);
+            setContextMenu(null);
+            showToast(`Cor do pincel: ${hex}`);
+          }}
+          onCopyImage={() => {
+            setContextMenu(null);
+            void handleCopyClipboard();
+          }}
+          onSave={() => {
+            setContextMenu(null);
+            void handleSave(false);
+          }}
+          onSaveAs={() => {
+            setContextMenu(null);
+            void handleSave(true);
+          }}
+          onToggleEdit={() => {
+            setContextMenu(null);
+            useAppStore.getState().setEditMode(!useAppStore.getState().editMode);
+          }}
+          onFit={() => {
+            setContextMenu(null);
+            glEngineRef.current?.fitToViewport();
+          }}
+          onActualSize={() => {
+            setContextMenu(null);
+            glEngineRef.current?.setActualSize();
+          }}
+        />
+      )}
 
       {/* Resize Modal */}
       {resizeOpen && (
