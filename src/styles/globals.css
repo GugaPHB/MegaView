@@ -1,0 +1,79 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --mv-bg-canvas: #121418;
+    --mv-bg-panel: #1A1D24;
+    --mv-bg-elevated: #20242E;
+    --mv-border: #2A2F3A;
+    --mv-accent-blue: #3B82F6;
+    --mv-accent-cyan: #22D3EE;
+    --mv-text: #E5E7EB;
+    --mv-text-muted: #9CA3AF;
+  }
+
+  html, body, #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: var(--mv-bg-canvas);
+    color: var(--mv-text);
+    font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+    overflow: hidden;
+  }
+}
+
+/* Custom sleek obsidian scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #14171D;
+}
+::-webkit-scrollbar-thumb {
+  background: #2D3340;
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #3F4758;
+}
+
+/* Checkerboard backgrounds for transparent 2D images */
+.bg-checker-dark {
+  background-color: #161920;
+  background-image:
+    linear-gradient(45deg, #1E222B 25%, transparent 25%),
+    linear-gradient(-45deg, #1E222B 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #1E222B 75%),
+    linear-gradient(-45deg, transparent 75%, #1E222B 75%);
+  background-size: 20px 20px;
+  background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+}
+
+/* Custom range slider styling matching studio mockups */
+input[type="range"].mv-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  background: #2A2F3A;
+  border-radius: 999px;
+  outline: none;
+}
+
+input[type="range"].mv-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #38BDF8;
+  border: 2px solid #0F172A;
+  cursor: pointer;
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.45);
+}
+
+input[type="range"].mv-slider::-webkit-slider-thumb:hover {
+  background: #7DD3FC;
+}

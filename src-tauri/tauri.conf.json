@@ -1,0 +1,82 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "MegaView",
+  "version": "0.1.0",
+  "identifier": "com.megaview.viewer",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "MegaView",
+        "width": 1440,
+        "height": 900,
+        "minWidth": 960,
+        "minHeight": 600,
+        "decorations": false,
+        "resizable": true,
+        "dragDropEnabled": true,
+        "backgroundColor": "#121418"
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "category": "Graphics and Design",
+    "shortDescription": "Visualizador leve de texturas 2D (RGBA/ORM) e modelos 3D PBR",
+    "longDescription": "MegaView é um visualizador desktop nativo que une inspeção de canais RGBA/ORM e edição rápida 2D com visualização 3D PBR completa, topologia nativa em quads e editor UV integrado.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["PortugueseBR", "English"]
+      }
+    },
+    "fileAssociations": [
+      {
+        "ext": [
+          "png",
+          "jpg",
+          "jpeg",
+          "webp",
+          "tga",
+          "bmp",
+          "tif",
+          "tiff",
+          "gif",
+          "ico",
+          "qoi",
+          "psd",
+          "dds",
+          "exr",
+          "hdr",
+          "ktx2"
+        ],
+        "name": "MegaView 2D Image / Texture",
+        "description": "Imagem ou textura 2D (MegaView)",
+        "role": "Viewer"
+      },
+      {
+        "ext": ["glb", "gltf", "fbx", "obj", "stl", "ply", "dae", "3ds", "usdz"],
+        "name": "MegaView 3D Asset",
+        "description": "Modelo 3D PBR (MegaView)",
+        "role": "Viewer"
+      }
+    ]
+  }
+}

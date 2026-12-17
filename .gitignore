@@ -1,0 +1,16 @@
+# Dependencies & Build Outputs
+node_modules/
+dist/
+public/codecs/
+src-tauri/target/
+src-tauri/gen/
+
+# Generated local test fixtures & early concept mockups
+test-assets/
+design/
+
+# OS & Logs
+.DS_Store
+Thumbs.db
+*.log
+*.local
