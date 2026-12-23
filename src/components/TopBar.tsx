@@ -128,14 +128,14 @@ export const TopBar: React.FC = () => {
             alt="MegaView"
             className="w-7 h-7 rounded-lg border border-[#2A2F3A] pointer-events-none"
           />
-          {viewMode === "welcome" && (
+          {(viewMode === "welcome" || viewMode === "boot") && (
             <span className="text-sm font-semibold text-white tracking-tight pointer-events-none">
               MegaView
             </span>
           )}
         </div>
 
-        {viewMode !== "welcome" && (
+        {viewMode !== "welcome" && viewMode !== "boot" && (
           <>
             <div className="min-w-0 flex items-center gap-2">
               <div className="min-w-0">

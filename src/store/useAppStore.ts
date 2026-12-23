@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { detectPackingPresetFromName } from "../lib/packingPresets";
-import { inspectFile } from "../lib/protocol";
+import { inspectFile, isTauriRuntime } from "../lib/protocol";
 import type {
   Alpha2DMode,
   AnimationClipSummary,
@@ -51,6 +51,8 @@ export interface AppState {
   activeFile: FileContext | null;
   viewMode: ViewMode;
   loading: boolean;
+  loadingMessage: string | null;
+  viewportReady: boolean;
   error: string | null;
   recentFiles: RecentFileEntry[];
   settingsOpen: boolean;
@@ -128,6 +130,9 @@ export interface AppState {
   animationSpeed: number;
 
   // Actions
+  finishBootToWelcome: () => void;
+  setViewportReady: (ready: boolean) => void;
+  openPreloadedContext: (ctx: FileContext) => void;
   openFilePath: (path: string, opts?: { keepReturnTo3D?: boolean; force?: boolean }) => Promise<void>;
   openEmbeddedTextureIn2D: (tex: DecodedTextureData) => void;
   returnTo3D: () => Promise<void>;
@@ -205,8 +210,10 @@ export interface AppState {
 
 export const useAppStore = create<AppState>((set, get) => ({
   activeFile: null,
-  viewMode: "welcome",
-  loading: false,
+  viewMode: isTauriRuntime() ? "boot" : "welcome",
+  loading: isTauriRuntime(),
+  loadingMessage: isTauriRuntime() ? "Inicializando MegaView..." : null,
+  viewportReady: false,
   error: null,
   recentFiles: loadRecentFiles(),
   settingsOpen: false,
@@ -272,6 +279,84 @@ export const useAppStore = create<AppState>((set, get) => ({
   animationLoop: true,
   animationSpeed: 1,
 
+  finishBootToWelcome: () =>
+    set((s) =>
+      s.viewMode === "boot"
+        ? { viewMode: "welcome", loading: false, loadingMessage: null, viewportReady: false }
+        : s
+    ),
+
+  setViewportReady: (viewportReady) => set({ viewportReady }),
+
+  openPreloadedContext: (ctx) => {
+    if (ctx.kind === "unsupported") {
+      set((s) => ({
+        viewMode: s.viewMode === "boot" ? "welcome" : s.viewMode,
+        loading: false,
+        loadingMessage: null,
+        error: `Formato não suportado: .${ctx.ext || "desconhecido"}`,
+      }));
+      return;
+    }
+
+    const updatedRecent: RecentFileEntry[] = [
+      {
+        path: ctx.path,
+        name: ctx.name,
+        kind: ctx.kind,
+        ext: ctx.ext,
+        openedAt: Date.now(),
+      },
+      ...get().recentFiles.filter((r) => r.path.toLowerCase() !== ctx.path.toLowerCase()),
+    ].slice(0, 12);
+    saveRecentFiles(updatedRecent);
+
+    if (ctx.kind === "2d") {
+      const detectedPacking = detectPackingPresetFromName(ctx.name);
+      set({
+        activeFile: ctx,
+        viewMode: "2d",
+        recentFiles: updatedRecent,
+        returnTo3DPath: null,
+        embedded2DTexture: null,
+        channels: { r: true, g: true, b: true, a: true },
+        soloChannel: null,
+        alphaMode2D: "straight",
+        packingPreset2D: detectedPacking,
+        editMode: false,
+        activeTool: "select",
+        isDirty2D: false,
+        canUndo2D: false,
+        canRedo2D: false,
+        hoverPixel: null,
+        loading: true,
+        loadingMessage: `Carregando ${ctx.name}...`,
+        viewportReady: false,
+      });
+    } else {
+      set({
+        activeFile: ctx,
+        viewMode: "3d",
+        recentFiles: updatedRecent,
+        returnTo3DPath: null,
+        embedded2DTexture: null,
+        shadingMode: "full_pbr",
+        wireframeOnly: false,
+        selectedUvIsland: null,
+        skeletonMode: "hidden",
+        rigInfo: null,
+        animations3D: [],
+        activeAnimationIndex: -1,
+        animationPlaying: false,
+        materials: [],
+        meshStats: null,
+        loading: true,
+        loadingMessage: `Carregando ${ctx.name}...`,
+        viewportReady: false,
+      });
+    }
+  },
+
   openFilePath: async (path, opts) => {
     if (!opts?.force && get().viewMode === "2d" && get().isDirty2D) {
       set({
@@ -284,14 +369,22 @@ export const useAppStore = create<AppState>((set, get) => ({
       return;
     }
 
-    set({ loading: true, error: null, pendingUnsavedAction: null });
+    const baseName = path.split(/[\\/]/).pop() || path;
+    set({
+      loading: true,
+      loadingMessage: `Carregando ${baseName}...`,
+      error: null,
+      pendingUnsavedAction: null,
+    });
     try {
       const ctx = await inspectFile(path);
       if (ctx.kind === "unsupported") {
-        set({
+        set((s) => ({
+          viewMode: s.viewMode === "boot" ? "welcome" : s.viewMode,
           loading: false,
+          loadingMessage: null,
           error: `Formato não suportado: .${ctx.ext || "desconhecido"}`,
-        });
+        }));
         return;
       }
 
@@ -316,6 +409,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
       if (ctx.kind === "2d") {
         const detectedPacking = detectPackingPresetFromName(ctx.name);
+        const keepReady = get().viewMode === "2d" && get().viewportReady;
         set({
           activeFile: ctx,
           viewMode: "2d",
@@ -332,9 +426,12 @@ export const useAppStore = create<AppState>((set, get) => ({
           canUndo2D: false,
           canRedo2D: false,
           hoverPixel: null,
-          loading: false,
+          loading: true,
+          loadingMessage: `Carregando ${ctx.name}...`,
+          viewportReady: keepReady,
         });
       } else {
+        const keepReady = get().viewMode === "3d" && get().viewportReady;
         set({
           activeFile: ctx,
           viewMode: "3d",
@@ -351,14 +448,18 @@ export const useAppStore = create<AppState>((set, get) => ({
           animationPlaying: false,
           materials: [],
           meshStats: null,
-          loading: true, // View3D will clear loading once model scene finishes uploading
+          loading: true,
+          loadingMessage: `Carregando ${ctx.name}...`,
+          viewportReady: keepReady,
         });
       }
     } catch (err) {
-      set({
+      set((s) => ({
+        viewMode: s.viewMode === "boot" ? "welcome" : s.viewMode,
         loading: false,
+        loadingMessage: null,
         error: err instanceof Error ? err.message : String(err),
-      });
+      }));
     }
   },
 
@@ -380,7 +481,9 @@ export const useAppStore = create<AppState>((set, get) => ({
       canRedo2D: false,
       hoverPixel: null,
       error: null,
-      loading: false,
+      loading: true,
+      loadingMessage: `Carregando ${tex.sourceName}...`,
+      viewportReady: get().viewMode === "2d" && get().viewportReady,
     });
   },
 
@@ -406,7 +509,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   registerSaveHandler2D: (saveHandler2D, canOverwrite2D) =>
     set({ saveHandler2D, canOverwrite2D }),
   setError: (error) => set({ error }),
-  setLoading: (loading) => set({ loading }),
+  setLoading: (loading) =>
+    set((s) => ({ loading, loadingMessage: loading ? s.loadingMessage : null })),
 
   toggleChannel2D: (ch) => {
     const state = get();

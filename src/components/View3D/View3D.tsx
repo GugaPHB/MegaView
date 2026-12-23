@@ -107,6 +107,7 @@ export const View3D: React.FC = () => {
     setAnimationLoop,
     setAnimationSpeed,
     setLoading,
+    setViewportReady,
     setError,
     openFilePath,
     openEmbeddedTextureIn2D,
@@ -218,10 +219,12 @@ export const View3D: React.FC = () => {
         setRigAndAnimations3D(res.rigInfo, res.animations, res.defaultSkeletonMode);
         setAnimTime(0);
         setSelectedMaterialUuid(null);
+        setViewportReady(true);
         setLoading(false);
       })
       .catch((err) => {
         if (cancelled) return;
+        setViewportReady(true);
         setLoading(false);
         setError(err instanceof Error ? err.message : String(err));
       });
@@ -229,7 +232,7 @@ export const View3D: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [activeFile, setError, setLoading, setRigAndAnimations3D, setSceneMetadata3D, setSelectedMaterialUuid]);
+  }, [activeFile, setError, setLoading, setRigAndAnimations3D, setSceneMetadata3D, setSelectedMaterialUuid, setViewportReady]);
 
   const uvMapOptions = useMemo(() => {
     if (!viewerRef.current || !materials.length) return loadedMapOptions;

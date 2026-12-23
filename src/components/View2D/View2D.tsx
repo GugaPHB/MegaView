@@ -194,6 +194,8 @@ export const View2D: React.FC = () => {
     setEditStatus2D,
     setImageMeta2D,
     registerSaveHandler2D,
+    setLoading,
+    setViewportReady,
     setError,
   } = useAppStore();
 
@@ -368,6 +370,8 @@ export const View2D: React.FC = () => {
       setTextDraft(null);
       setResizeW(tex.width);
       setResizeH(tex.height);
+      setViewportReady(true);
+      setLoading(false);
     };
 
     if (embedded2DTexture) {
@@ -383,6 +387,8 @@ export const View2D: React.FC = () => {
       .then((tex) => applyTexture(tex))
       .catch((err) => {
         if (!cancelled) {
+          setViewportReady(true);
+          setLoading(false);
           setError(err instanceof Error ? err.message : String(err));
         }
       });
@@ -390,7 +396,7 @@ export const View2D: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [activeFile, embedded2DTexture, setEditStatus2D, setError, setImageMeta2D]);
+  }, [activeFile, embedded2DTexture, setEditStatus2D, setError, setImageMeta2D, setLoading, setViewportReady]);
 
   // Push render parameters to WebGL2 whenever channel/inspect state changes
   useEffect(() => {

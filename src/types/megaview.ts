@@ -1,4 +1,10 @@
-export type ViewMode = "welcome" | "2d" | "3d";
+export type ViewMode = "boot" | "welcome" | "2d" | "3d";
+
+export interface LaunchBootPayload {
+  path: string;
+  context: FileContext | null;
+  error: string | null;
+}
 
 export interface SiblingEntry {
   path: string;

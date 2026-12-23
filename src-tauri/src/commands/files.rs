@@ -60,7 +60,16 @@ fn ext_of(path: &Path) -> String {
         .to_ascii_lowercase()
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchBootPayload {
+    pub path: String,
+    pub context: Option<FileContext>,
+    pub error: Option<String>,
+}
+
 const MAX_TEXTURE_CANDIDATES: usize = 500;
+const MAX_VISITED_DIRS: usize = 64;
 
 fn is_ignored_dir(name: &str) -> bool {
     name.starts_with('.')
@@ -68,17 +77,27 @@ fn is_ignored_dir(name: &str) -> bool {
         || name.eq_ignore_ascii_case("target")
 }
 
+fn is_priority_texture_dir(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        "textures" | "texture" | "maps" | "materials" | "material" | "tex" | "images" | "pbr" | "source"
+    ) || lower.ends_with(".fbm")
+}
+
 fn scan_texture_tree(
     dir: &Path,
     prefix: &str,
     depth: usize,
     max_depth: usize,
+    visited_dirs: &mut usize,
     out: &mut Vec<TextureCandidate>,
     seen: &mut HashSet<String>,
 ) {
-    if out.len() >= MAX_TEXTURE_CANDIDATES {
+    if out.len() >= MAX_TEXTURE_CANDIDATES || *visited_dirs >= MAX_VISITED_DIRS {
         return;
     }
+    *visited_dirs += 1;
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
@@ -97,7 +116,19 @@ fn scan_texture_tree(
         }
     }
     files.sort_by(|a, b| a.file_name().cmp(&b.file_name()));
-    subdirs.sort_by(|a, b| a.file_name().cmp(&b.file_name()));
+    subdirs.sort_by(|a, b| {
+        let pa = a
+            .file_name()
+            .and_then(|s| s.to_str())
+            .map(is_priority_texture_dir)
+            .unwrap_or(false);
+        let pb = b
+            .file_name()
+            .and_then(|s| s.to_str())
+            .map(is_priority_texture_dir)
+            .unwrap_or(false);
+        pb.cmp(&pa).then_with(|| a.file_name().cmp(&b.file_name()))
+    });
 
     for item in files {
         if out.len() >= MAX_TEXTURE_CANDIDATES {
@@ -129,7 +160,7 @@ fn scan_texture_tree(
 
     if depth < max_depth {
         for subdir in subdirs {
-            if out.len() >= MAX_TEXTURE_CANDIDATES {
+            if out.len() >= MAX_TEXTURE_CANDIDATES || *visited_dirs >= MAX_VISITED_DIRS {
                 break;
             }
             let Some(sub_name) = subdir.file_name().and_then(|s| s.to_str()) else {
@@ -140,7 +171,15 @@ fn scan_texture_tree(
             } else {
                 format!("{prefix}/{sub_name}")
             };
-            scan_texture_tree(&subdir, &next_prefix, depth + 1, max_depth, out, seen);
+            scan_texture_tree(
+                &subdir,
+                &next_prefix,
+                depth + 1,
+                max_depth,
+                visited_dirs,
+                out,
+                seen,
+            );
         }
     }
 }
@@ -148,22 +187,12 @@ fn scan_texture_tree(
 fn collect_texture_candidates(folder: &Path) -> Vec<TextureCandidate> {
     let mut out = Vec::new();
     let mut seen = HashSet::new();
+    let mut visited_dirs = 0usize;
 
     // 1. Recursively scan the model's folder and nested subfolders (Textures/, Textures/4K/, *.fbm/, etc.)
-    scan_texture_tree(folder, "", 0, 3, &mut out, &mut seen);
+    scan_texture_tree(folder, "", 0, 3, &mut visited_dirs, &mut out, &mut seen);
 
     // 2. Also scan sibling texture folders in parent directory (Asset/Meshes/SM_X.fbx -> Asset/Textures/...)
-    const SIBLING_TEX_DIRS: &[&str] = &[
-        "textures",
-        "texture",
-        "maps",
-        "materials",
-        "material",
-        "tex",
-        "images",
-        "pbr",
-        "source",
-    ];
     if let Some(parent_dir) = folder.parent() {
         if let Ok(entries) = std::fs::read_dir(parent_dir) {
             let mut dirs: Vec<PathBuf> = entries
@@ -173,17 +202,15 @@ fn collect_texture_candidates(folder: &Path) -> Vec<TextureCandidate> {
                 .collect();
             dirs.sort_by(|a, b| a.file_name().cmp(&b.file_name()));
             for dir in dirs {
-                if out.len() >= MAX_TEXTURE_CANDIDATES {
+                if out.len() >= MAX_TEXTURE_CANDIDATES || visited_dirs >= MAX_VISITED_DIRS {
                     break;
                 }
                 let Some(dir_name) = dir.file_name().and_then(|s| s.to_str()) else {
                     continue;
                 };
-                if !is_ignored_dir(dir_name)
-                    && SIBLING_TEX_DIRS.contains(&dir_name.to_ascii_lowercase().as_str())
-                {
+                if !is_ignored_dir(dir_name) && is_priority_texture_dir(dir_name) {
                     let prefix = format!("../{dir_name}");
-                    scan_texture_tree(&dir, &prefix, 0, 2, &mut out, &mut seen);
+                    scan_texture_tree(&dir, &prefix, 0, 2, &mut visited_dirs, &mut out, &mut seen);
                 }
             }
         }
@@ -270,12 +297,37 @@ pub fn build_file_context(target: &Path) -> Result<FileContext, String> {
 
 #[tauri::command]
 pub fn get_launch_file(state: tauri::State<'_, crate::LaunchState>) -> Option<String> {
-    state.0.lock().ok().and_then(|mut guard| guard.take())
+    state.0.lock().ok().and_then(|mut guard| {
+        guard.take().map(|entry| entry.path)
+    })
 }
 
 #[tauri::command]
-pub fn inspect_file(path: String) -> Result<FileContext, String> {
-    build_file_context(Path::new(&path))
+pub async fn take_launch_context(
+    state: tauri::State<'_, crate::LaunchState>,
+) -> Result<Option<LaunchBootPayload>, String> {
+    let entry = state.0.lock().ok().and_then(|mut guard| guard.take());
+    let Some(pending) = entry else {
+        return Ok(None);
+    };
+    let payload = tauri::async_runtime::spawn_blocking(move || match pending.handle.join() {
+        Ok(res) => res,
+        Err(_) => LaunchBootPayload {
+            path: pending.path,
+            context: None,
+            error: Some("Falha interna ao pré-carregar arquivo inicial.".to_string()),
+        },
+    })
+    .await
+    .map_err(|e| format!("Falha ao aguardar pré-carregamento: {e}"))?;
+    Ok(Some(payload))
+}
+
+#[tauri::command]
+pub async fn inspect_file(path: String) -> Result<FileContext, String> {
+    tauri::async_runtime::spawn_blocking(move || build_file_context(Path::new(&path)))
+        .await
+        .map_err(|e| format!("Falha ao inspecionar arquivo: {e}"))?
 }
 
 #[tauri::command]
@@ -390,6 +442,37 @@ mod tests {
             .iter()
             .any(|c| c.rel_path == "../Textures/T_Hero_OcclusionRoughnessMetallic.png"
                 && c.name == "T_Hero_OcclusionRoughnessMetallic.png"));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn prioritizes_texture_dirs_and_respects_visited_cap() {
+        let dir = std::env::temp_dir().join("megaview_test_priority_cap");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        // Create more generic directories than MAX_VISITED_DIRS so cap must trigger
+        for i in 0..80 {
+            let generic = dir.join(format!("aaa_dir_{i:02}"));
+            fs::create_dir_all(&generic).unwrap();
+            fs::write(generic.join(format!("img_{i:02}.png")), b"png").unwrap();
+        }
+        // Create a Textures/ folder that sorts AFTER "aaa_dir_*" alphabetically
+        let tex_dir = dir.join("Textures");
+        fs::create_dir_all(&tex_dir).unwrap();
+        fs::write(tex_dir.join("T_Priority_Albedo.png"), b"png").unwrap();
+
+        let candidates = collect_texture_candidates(&dir);
+        assert!(
+            candidates.iter().any(|c| c.rel_path == "Textures/T_Priority_Albedo.png"),
+            "Expected Textures/ subfolder to be prioritized before generic folders"
+        );
+        assert!(
+            candidates.len() < 80,
+            "Expected MAX_VISITED_DIRS ({MAX_VISITED_DIRS}) to cap directory traversal, got {}",
+            candidates.len()
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }

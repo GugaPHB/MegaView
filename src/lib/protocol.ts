@@ -1,6 +1,6 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
-import type { DecodedTextureData, FileContext, ShellStatus } from "../types/megaview";
+import type { DecodedTextureData, FileContext, LaunchBootPayload, ShellStatus } from "../types/megaview";
 
 export const EXTENSIONS_2D = [
   "png",
@@ -55,6 +55,11 @@ export function megaviewUrl(route: "raw" | "decode", filePath: string): string {
 export async function getLaunchFile(): Promise<string | null> {
   if (!isTauriRuntime()) return null;
   return invoke<string | null>("get_launch_file");
+}
+
+export async function takeLaunchContext(): Promise<LaunchBootPayload | null> {
+  if (!isTauriRuntime()) return null;
+  return invoke<LaunchBootPayload | null>("take_launch_context");
 }
 
 export async function inspectFile(path: string): Promise<FileContext> {
