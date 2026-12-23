@@ -190,9 +190,14 @@ function createSingleChannelInspectionMaterial(
     vertexShader: `
       uniform mat3 uUvTransform;
       varying vec2 vUv;
+      #include <common>
+      #include <skinning_pars_vertex>
       void main() {
         vUv = (uUvTransform * vec3(uv, 1.0)).xy;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        #include <skinbase_vertex>
+        #include <begin_vertex>
+        #include <skinning_vertex>
+        #include <project_vertex>
       }
     `,
     fragmentShader: `

@@ -287,26 +287,67 @@ export function resolveTransparency(object: THREE.Object3D) {
  */
 export function fitModelToStage(object: THREE.Object3D): { radius: number; scale: number } {
   object.updateMatrixWorld(true);
+  object.traverse((o) => {
+    const sm = o as THREE.SkinnedMesh;
+    if (sm.isSkinnedMesh) {
+      sm.frustumCulled = false;
+      sm.skeleton?.update();
+    }
+  });
+
   const box = new THREE.Box3().setFromObject(object);
+  if (box.isEmpty()) {
+    const bonePos = new THREE.Vector3();
+    object.traverse((o) => {
+      if ((o as THREE.Bone).isBone) {
+        o.getWorldPosition(bonePos);
+        box.expandByPoint(bonePos);
+      }
+    });
+  }
   if (box.isEmpty()) return { radius: 1, scale: 1 };
 
   const size = box.getSize(new THREE.Vector3());
-  const center = box.getCenter(new THREE.Vector3());
   const maxDim = Math.max(size.x, size.y, size.z, 1e-4);
   const scale = 2.2 / maxDim;
 
   object.scale.multiplyScalar(scale);
   object.updateMatrixWorld(true);
+  object.traverse((o) => {
+    const sm = o as THREE.SkinnedMesh;
+    if (sm.isSkinnedMesh) sm.skeleton?.update();
+  });
 
   const scaledBox = new THREE.Box3().setFromObject(object);
+  if (scaledBox.isEmpty()) {
+    const bonePos = new THREE.Vector3();
+    object.traverse((o) => {
+      if ((o as THREE.Bone).isBone) {
+        o.getWorldPosition(bonePos);
+        scaledBox.expandByPoint(bonePos);
+      }
+    });
+  }
   const scaledCenter = scaledBox.getCenter(new THREE.Vector3());
   object.position.x -= scaledCenter.x;
   object.position.z -= scaledCenter.z;
   object.position.y -= scaledBox.min.y;
   object.updateMatrixWorld(true);
+  object.traverse((o) => {
+    const sm = o as THREE.SkinnedMesh;
+    if (sm.isSkinnedMesh) sm.skeleton?.update();
+  });
 
   const finalBox = new THREE.Box3().setFromObject(object);
+  if (finalBox.isEmpty()) {
+    const bonePos = new THREE.Vector3();
+    object.traverse((o) => {
+      if ((o as THREE.Bone).isBone) {
+        o.getWorldPosition(bonePos);
+        finalBox.expandByPoint(bonePos);
+      }
+    });
+  }
   const sphere = finalBox.getBoundingSphere(new THREE.Sphere());
-  void center;
   return { radius: Math.max(0.5, sphere.radius), scale };
 }

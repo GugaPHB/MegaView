@@ -85,7 +85,8 @@ Grab pre-built installers from [**GitHub Releases**](https://github.com/GugaPHB/
 ### 3D — Full PBR, Native Topology & UV Inspector
 - **Complete PBR Shader + GPU Swizzle**: Native support for packed textures (**Unreal Engine `ORM`** — Occlusion/Roughness/Metalness, `ARM`, `RMA`, `MRAO`, `glTF Metallic-Roughness`, `Unity Mask Map`) and automatic **DirectX vs OpenGL** Normal Map detection.
 - **Auto Texture Discovery & Manual Slot Assignment**: Scans model folders, nested subfolders (`Textures/`, `*.fbm/`), and parent sibling folders (`../Textures/`, `../Maps/`, `../Materials/`). Click any material slot directly to assign, replace, clear, or send a map straight into **2D** inspection.
-- **True Native Wireframe Topology (Quads & N-gons)**: On `.obj` and `.fbx` meshes, native quads and n-gons render cleanly without artificial triangulation diagonals in both the **3D viewport** and the **UV map**, while preserving triangles where the source file has triangles.
+- **True Native Wireframe Topology (Static & Rigged Meshes)**: On `.obj` and `.fbx` meshes, native quads and n-gons render cleanly without artificial triangulation diagonals in both the **3D viewport** and the **UV map**. Wireframe overlays directly on top of full PBR textures — including rigged `SkinnedMesh` characters — while keeping `Wireframe Only` optional.
+- **Skeleton / Rig Viewer & Animation Player**: Auto-detects bones and animation clips on `.glb`/`.gltf`/`.fbx`/`.dae` assets. Toggle rig visibility (**Hidden** / **Show Rig** / **Isolate Rig**), reset to **Bind Pose (T-Pose)**, switch between multiple animation clips, **Play / Pause**, scrub the timeline, adjust playback speed (`0.25×`–`2×`), and toggle loop while keeping **0% GPU idle** when paused.
 - **Shading & Lighting Controls**: `Full PBR`, `Unlit`, `Clay`, adjustable Fresnel `X-Ray`, `Wireframe` overlay or `Wireframe Only`, `Quick Channels` thumbnails, customizable environment presets (`Studio`, `Neutral`, `Outdoor`, `Rim`) and interactive Sun azimuth/elevation sliders.
 - **Hardware-Accelerated Split `3D | UV` View**: WebGL2 UV renderer supporting `UV0`/`UV1`, background **PBR Map Switcher** (`Albedo`, `Normal`, `ORM / Packed`, individual channels, `Roughness`, `Metalness`, `AO`, `Checker`, `Grid`), and synchronized island selection highlighted in yellow with a crisp **white outer boundary contour** where the UV island ends.
 
@@ -114,6 +115,7 @@ Grab pre-built installers from [**GitHub Releases**](https://github.com/GugaPHB/
 | **2D** | `Ctrl+S` · `Ctrl+Shift+S` | Save · Save As |
 | **2D** | `Ctrl+Z` / `Ctrl+Y` · `Ctrl+C` | Undo / Redo · Copy PNG to clipboard |
 | **2D / 3D** | `F` or Double Click | Fit image / Frame 3D model |
+| **3D** | `Space` · `B` / `Shift+B` | Play/Pause animation · Show/Hide or Isolate Rig |
 | **3D** | Left / Right Drag / Wheel | Orbit / Pan / Zoom |
 | **General** | `←` / `→` | Navigate previous / next asset in folder |
 

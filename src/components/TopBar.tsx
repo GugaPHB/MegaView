@@ -35,6 +35,8 @@ export const TopBar: React.FC = () => {
   const shadingMode = useAppStore((s) => s.shadingMode);
   const wireframe = useAppStore((s) => s.wireframe);
   const xray = useAppStore((s) => s.xray);
+  const skeletonMode = useAppStore((s) => s.skeletonMode);
+  const rigInfo = useAppStore((s) => s.rigInfo);
   const layout3D = useAppStore((s) => s.layout3D);
   const meshStats = useAppStore((s) => s.meshStats);
   const materials = useAppStore((s) => s.materials);
@@ -49,6 +51,7 @@ export const TopBar: React.FC = () => {
     setShadingMode,
     setWireframe,
     setXray,
+    setSkeletonMode,
     setLayout3D,
     setSettingsOpen,
     setError,
@@ -307,6 +310,27 @@ export const TopBar: React.FC = () => {
                 <span className={`w-1.5 h-1.5 rounded-full ${xray ? "bg-[#22D3EE]" : "bg-gray-600"}`} />
                 X-Ray
               </button>
+              {rigInfo?.hasSkeleton && (
+                <button
+                  data-testid="topbar-rig-btn"
+                  onClick={() =>
+                    setSkeletonMode(skeletonMode === "hidden" ? "overlay" : "hidden")
+                  }
+                  title="Alternar Skeleton / Rig (B · Shift+B para isolar)"
+                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition cursor-pointer ${
+                    skeletonMode !== "hidden"
+                      ? "bg-amber-500/20 text-amber-300 border border-amber-400/50 shadow-[0_0_10px_rgba(251,191,36,0.22)]"
+                      : "text-gray-400 hover:text-gray-200 border border-transparent"
+                  }`}
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      skeletonMode !== "hidden" ? "bg-amber-400" : "bg-gray-600"
+                    }`}
+                  />
+                  Rig
+                </button>
+              )}
             </div>
           </div>
         )}

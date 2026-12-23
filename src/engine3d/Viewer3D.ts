@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { channelIndex, PACKING_PRESETS } from "../lib/packingPresets";
 import type {
+  AnimationClipSummary,
   DecodedTextureData,
   FileContext,
   LightingPresetId,
@@ -11,7 +12,9 @@ import type {
   MeshStats,
   NormalConvention,
   PackingPresetId,
+  RigSummary,
   ShadingMode,
+  SkeletonViewMode,
 } from "../types/megaview";
 import { LightingRig } from "./lighting";
 import { loadModelFromFile } from "./loaders";
@@ -33,6 +36,7 @@ import {
 } from "./pbrPacking";
 import { releaseSubtree } from "./release";
 import { extractTextureAsDecoded2D, ShadingController } from "./shadingModes";
+import { SkeletonVisualizer } from "./skeletonRig";
 import { extractUvSceneData, type UvSceneData } from "./uvExtractor";
 import { createWireUniforms } from "./wireframe";
 import type { XrayUniformBundle } from "./xray";
@@ -80,19 +84,35 @@ export class Viewer3D {
   private disposed = false;
   private rafId = 0;
 
+  private mixer: THREE.AnimationMixer | null = null;
+  private clips: THREE.AnimationClip[] = [];
+  private activeAction: THREE.AnimationAction | null = null;
+  private activeClipIndex = -1;
+  private animPlaying = false;
+  private animLoop = true;
+  private animSpeed = 1.0;
+  private lastRafTime = 0;
+  private lastUiEmitTime = 0;
+  private skeletonRig: SkeletonVisualizer | null = null;
+  private skeletonMode: SkeletonViewMode = "hidden";
+  private showShadows = true;
+
   private onCameraUpdate?: (q: THREE.Quaternion) => void;
   private onIslandPick?: (sel: { meshUuid: string; islandId: number } | null) => void;
+  private onAnimationTick?: (time: number, playing: boolean) => void;
 
   constructor(
     canvas: HTMLCanvasElement,
     callbacks?: {
       onCameraUpdate?: (q: THREE.Quaternion) => void;
       onIslandPick?: (sel: { meshUuid: string; islandId: number } | null) => void;
+      onAnimationTick?: (time: number, playing: boolean) => void;
     }
   ) {
     this.canvas = canvas;
     this.onCameraUpdate = callbacks?.onCameraUpdate;
     this.onIslandPick = callbacks?.onIslandPick;
+    this.onAnimationTick = callbacks?.onAnimationTick;
 
     this.renderer = new THREE.WebGLRenderer({
       canvas,
@@ -141,9 +161,30 @@ export class Viewer3D {
   }
 
   private startLoop() {
-    const tick = () => {
+    this.lastRafTime = performance.now();
+    const tick = (now: number) => {
       if (this.disposed) return;
       this.rafId = requestAnimationFrame(tick);
+      const dt = Math.min(0.1, Math.max(0, (now - this.lastRafTime) / 1000));
+      this.lastRafTime = now;
+
+      if (this.mixer && this.animPlaying && this.activeAction) {
+        this.mixer.update(dt * this.animSpeed);
+        this.modelGroup.updateMatrixWorld(true);
+        if (this.skeletonRig?.group.visible) {
+          this.skeletonRig.update();
+        }
+        if (this.showShadows) {
+          this.renderer.shadowMap.needsUpdate = true;
+        }
+        this.needsRender = true;
+
+        if (now - this.lastUiEmitTime >= 40) {
+          this.lastUiEmitTime = now;
+          this.onAnimationTick?.(this.activeAction.time, this.animPlaying);
+        }
+      }
+
       const moved = this.controls.update();
       if (moved || this.needsRender) {
         this.needsRender = false;
@@ -186,10 +227,13 @@ export class Viewer3D {
     uv0: UvSceneData;
     uv1: UvSceneData;
     mapOptions: UvBackgroundMapOption[];
+    animations: AnimationClipSummary[];
+    rigInfo: RigSummary;
+    defaultSkeletonMode: SkeletonViewMode;
   }> {
     this.clearCurrentModel();
 
-    const { object } = await loadModelFromFile(
+    const { object, animations } = await loadModelFromFile(
       ctx.path,
       ctx.ext,
       ctx.folder,
@@ -228,9 +272,51 @@ export class Viewer3D {
     const stats = this.computeStats(uv0, uv1, materials.length);
     const mapOptions = this.getUvMapOptions(null, materials);
 
+    this.skeletonRig = new SkeletonVisualizer(this.modelGroup, this.modelRadius);
+    this.scene.add(this.skeletonRig.group);
+    const rigInfo = this.skeletonRig.getSummary();
+    const defaultSkeletonMode: SkeletonViewMode =
+      rigInfo.hasSkeleton && stats.meshes === 0 ? "overlay" : "hidden";
+    this.setSkeletonMode(defaultSkeletonMode);
+
+    this.clips = animations.map((clip, i) => {
+      if (!clip.name || !clip.name.trim()) {
+        clip.name = `Animation ${i + 1}`;
+      }
+      return clip;
+    });
+    const clipSummaries: AnimationClipSummary[] = this.clips.map((clip, index) => ({
+      index,
+      name: clip.name || `Animation ${index + 1}`,
+      duration: Math.max(0, clip.duration),
+      trackCount: clip.tracks.length,
+    }));
+
+    if (this.clips.length > 0) {
+      this.mixer = new THREE.AnimationMixer(object);
+      this.mixer.addEventListener("finished", () => {
+        if (!this.animLoop) {
+          this.animPlaying = false;
+          const t = this.activeAction?.time ?? 0;
+          this.onAnimationTick?.(t, false);
+          this.invalidate();
+        }
+      });
+      this.selectAnimation(0, false);
+    }
+
     this.markShadowDirty();
     this.invalidate();
-    return { materials, stats, uv0, uv1, mapOptions };
+    return {
+      materials,
+      stats,
+      uv0,
+      uv1,
+      mapOptions,
+      animations: clipSummaries,
+      rigInfo,
+      defaultSkeletonMode,
+    };
   }
 
   public getUvMapOptions(
@@ -431,6 +517,142 @@ export class Viewer3D {
     this.wireUniforms.uWireOnly.value = wireOnly ? 1 : 0;
     this.wireUniforms.uWireThickness.value = thickness;
     this.wireUniforms.uWireColor.value.set(colorHex);
+    this.setModelMeshesVisible(this.skeletonMode !== "only");
+    this.invalidate();
+  }
+
+  private setModelMeshesVisible(visible: boolean) {
+    this.modelGroup.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh || (m as THREE.SkinnedMesh).isSkinnedMesh) {
+        m.visible = visible;
+      }
+    });
+  }
+
+  public setSkeletonMode(mode: SkeletonViewMode) {
+    this.skeletonMode = mode;
+    const hasRig = Boolean(this.skeletonRig && this.skeletonRig.getSummary().hasSkeleton);
+    if (this.skeletonRig) {
+      this.skeletonRig.group.visible = hasRig && mode !== "hidden";
+      if (this.skeletonRig.group.visible) {
+        this.skeletonRig.update();
+      }
+    }
+    this.setModelMeshesVisible(mode !== "only");
+    this.markShadowDirty();
+    this.invalidate();
+  }
+
+  public selectAnimation(index: number, keepPlaying = this.animPlaying) {
+    if (!this.mixer || index < 0 || index >= this.clips.length) return;
+    const clip = this.clips[index];
+    if (this.activeAction) {
+      this.activeAction.stop();
+    }
+    this.activeClipIndex = index;
+    const action = this.mixer.clipAction(clip);
+    action.reset();
+    action.setLoop(this.animLoop ? THREE.LoopRepeat : THREE.LoopOnce, Infinity);
+    action.clampWhenFinished = true;
+    action.time = 0;
+    action.enabled = true;
+    action.paused = false;
+    action.play();
+    this.mixer.update(0);
+    action.paused = !keepPlaying;
+    this.activeAction = action;
+    this.animPlaying = keepPlaying;
+    this.lastRafTime = performance.now();
+    this.lastUiEmitTime = 0;
+
+    this.modelGroup.updateMatrixWorld(true);
+    if (this.skeletonRig?.group.visible) {
+      this.skeletonRig.update();
+    }
+    this.markShadowDirty();
+    this.onAnimationTick?.(0, this.animPlaying);
+    this.invalidate();
+  }
+
+  public setAnimationPlaying(playing: boolean) {
+    if (!this.mixer || this.clips.length === 0) return;
+    if (playing && !this.activeAction) {
+      this.selectAnimation(Math.max(0, this.activeClipIndex), true);
+      return;
+    }
+    const action = this.activeAction;
+    if (!action) return;
+
+    if (playing && !this.animLoop) {
+      const dur = action.getClip().duration;
+      if (dur > 0 && action.time >= dur - 0.005) {
+        action.reset();
+        action.time = 0;
+      }
+    }
+    this.animPlaying = playing;
+    action.paused = !playing;
+    if (playing && !action.isRunning()) {
+      action.play();
+    }
+    this.lastRafTime = performance.now();
+    this.lastUiEmitTime = 0;
+    this.onAnimationTick?.(action.time, playing);
+    this.invalidate();
+  }
+
+  public seekAnimation(timeSec: number) {
+    if (!this.mixer || !this.activeAction) return;
+    const dur = this.activeAction.getClip().duration;
+    const clamped = Math.max(0, Math.min(dur, timeSec));
+    const wasPaused = !this.animPlaying;
+    this.activeAction.paused = false;
+    if (!this.activeAction.isRunning()) {
+      this.activeAction.play();
+    }
+    this.activeAction.time = clamped;
+    this.mixer.update(0);
+    this.activeAction.paused = wasPaused;
+    this.modelGroup.updateMatrixWorld(true);
+    if (this.skeletonRig?.group.visible) {
+      this.skeletonRig.update();
+    }
+    this.markShadowDirty();
+    this.onAnimationTick?.(clamped, this.animPlaying);
+    this.invalidate();
+  }
+
+  public setAnimationSpeed(speed: number) {
+    this.animSpeed = Math.max(0.1, Math.min(4, speed));
+  }
+
+  public setAnimationLoop(loop: boolean) {
+    this.animLoop = loop;
+    if (this.activeAction) {
+      this.activeAction.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, Infinity);
+      this.activeAction.clampWhenFinished = true;
+    }
+  }
+
+  public resetBindPose() {
+    this.animPlaying = false;
+    if (this.mixer) {
+      this.mixer.stopAllAction();
+    }
+    this.activeAction = null;
+    this.modelGroup.traverse((o) => {
+      const sm = o as THREE.SkinnedMesh;
+      if (sm.isSkinnedMesh && sm.skeleton) {
+        sm.skeleton.pose();
+      }
+    });
+    this.modelGroup.updateMatrixWorld(true);
+    if (this.skeletonRig?.group.visible) {
+      this.skeletonRig.update();
+    }
+    this.markShadowDirty();
+    this.onAnimationTick?.(0, false);
     this.invalidate();
   }
 
@@ -453,6 +675,7 @@ export class Viewer3D {
     this.lighting.applyPreset(preset);
     this.lighting.updateSun(azimuth, elevation, sunIntensity);
     this.lighting.updateEnvironment(envIntensity, envRotation);
+    this.showShadows = showShadows;
     this.lighting.setShadows(showShadows);
     this.gridHelper.visible = showGrid;
     this.markShadowDirty();
@@ -709,9 +932,12 @@ export class Viewer3D {
     const prevGrid = this.gridHelper.visible;
     const prevShadow = this.lighting.shadowFloor.visible;
     const prevBg = this.scene.background;
+    const prevRigVis = this.skeletonRig?.group.visible ?? false;
 
     this.gridHelper.visible = false;
     this.lighting.shadowFloor.visible = false;
+    if (this.skeletonRig) this.skeletonRig.group.visible = false;
+    if (this.skeletonMode === "only") this.setModelMeshesVisible(true);
     this.scene.background = new THREE.Color(0x14171d);
 
     const prevAspect = this.camera.aspect;
@@ -754,6 +980,8 @@ export class Viewer3D {
     this.camera.updateProjectionMatrix();
     this.gridHelper.visible = prevGrid;
     this.lighting.shadowFloor.visible = prevShadow;
+    if (this.skeletonRig) this.skeletonRig.group.visible = prevRigVis;
+    this.setModelMeshesVisible(this.skeletonMode !== "only");
     this.scene.background = prevBg;
     rt.dispose();
     this.invalidate();
@@ -801,9 +1029,12 @@ export class Viewer3D {
         const prevShadow = this.lighting.shadowFloor.visible;
         const prevBg = this.scene.background;
         const prevAspect = this.camera.aspect;
+        const prevRigVis = this.skeletonRig?.group.visible ?? false;
 
         this.gridHelper.visible = false;
         this.lighting.shadowFloor.visible = false;
+        if (this.skeletonRig) this.skeletonRig.group.visible = false;
+        if (this.skeletonMode === "only") this.setModelMeshesVisible(true);
         this.scene.background = new THREE.Color(0x14171d);
         this.camera.aspect = 1;
         this.camera.updateProjectionMatrix();
@@ -836,6 +1067,8 @@ export class Viewer3D {
         this.camera.updateProjectionMatrix();
         this.gridHelper.visible = prevGrid;
         this.lighting.shadowFloor.visible = prevShadow;
+        if (this.skeletonRig) this.skeletonRig.group.visible = prevRigVis;
+        this.setModelMeshesVisible(this.skeletonMode !== "only");
         this.scene.background = prevBg;
         this.invalidate();
 
@@ -853,6 +1086,21 @@ export class Viewer3D {
   }
 
   private clearCurrentModel() {
+    if (this.mixer) {
+      this.mixer.stopAllAction();
+      this.mixer.uncacheRoot(this.mixer.getRoot());
+      this.mixer = null;
+    }
+    this.clips = [];
+    this.activeAction = null;
+    this.activeClipIndex = -1;
+    this.animPlaying = false;
+    this.skeletonMode = "hidden";
+    if (this.skeletonRig) {
+      this.scene.remove(this.skeletonRig.group);
+      this.skeletonRig.dispose();
+      this.skeletonRig = null;
+    }
     this.shading.clearCache();
     releaseSubtree(this.highlightGroup);
     this.highlightGroup.clear();

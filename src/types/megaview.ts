@@ -107,6 +107,22 @@ export type ShadingMode =
 
 export type Layout3DMode = "3d" | "split" | "uv";
 
+export type SkeletonViewMode = "hidden" | "overlay" | "only";
+
+export interface AnimationClipSummary {
+  index: number;
+  name: string;
+  duration: number;
+  trackCount: number;
+}
+
+export interface RigSummary {
+  hasSkeleton: boolean;
+  boneCount: number;
+  skinnedMeshCount: number;
+  boneNames: string[];
+}
+
 export type LightingPresetId = "studio" | "neutral" | "outdoor" | "dark_rim";
 
 export type NormalConvention = "opengl" | "directx";

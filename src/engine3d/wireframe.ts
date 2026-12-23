@@ -25,6 +25,9 @@ export function createWireUniforms(
  * Preserves triangle index ordering so raycast `faceIndex` stays consistent with UV islands.
  */
 export function prepareBarycentricGeometry(root: THREE.Object3D): void {
+  const converted = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
+  const oldGeometries = new Set<THREE.BufferGeometry>();
+
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh && !(mesh as THREE.SkinnedMesh).isSkinnedMesh) return;
@@ -33,13 +36,17 @@ export function prepareBarycentricGeometry(root: THREE.Object3D): void {
     if (geom.attributes.aBary) return;
 
     if (geom.index) {
-      if ((mesh as THREE.SkinnedMesh).isSkinnedMesh) return;
-      const prevUserData = { ...geom.userData };
-      const expanded = geom.toNonIndexed();
-      expanded.userData = prevUserData;
-      geom.dispose();
+      let expanded = converted.get(geom);
+      if (!expanded) {
+        const prevUserData = { ...geom.userData };
+        expanded = geom.toNonIndexed();
+        expanded.userData = prevUserData;
+        converted.set(geom, expanded);
+        oldGeometries.add(geom);
+      }
       mesh.geometry = expanded;
       geom = expanded;
+      if (geom.attributes.aBary) return;
     }
 
     const posCount = geom.attributes.position.count;
@@ -71,6 +78,10 @@ export function prepareBarycentricGeometry(root: THREE.Object3D): void {
     }
     geom.setAttribute("aBary", new THREE.BufferAttribute(bary, 3));
   });
+
+  for (const old of oldGeometries) {
+    old.dispose();
+  }
 }
 
 export function attachWireToMaterial(material: THREE.Material, uniforms: WireUniforms) {

@@ -136,9 +136,13 @@ void main() {`
           "#include <dithering_fragment>",
           `#include <dithering_fragment>
   if (uWire > 0.5 || uWireOnly > 0.5) {
-    vec3 d = fwidth(vMvBary);
-    vec3 a3 = smoothstep(vec3(0.0), max(d * max(uWireThickness, 0.4), vec3(1e-5)), vMvBary);
-    float edgeFactor = 1.0 - min(min(a3.x, a3.y), a3.z);
+    float barySum = vMvBary.x + vMvBary.y + vMvBary.z;
+    float edgeFactor = 0.0;
+    if (barySum > 0.01) {
+      vec3 d = fwidth(vMvBary);
+      vec3 a3 = smoothstep(vec3(0.0), max(d * max(uWireThickness, 0.4), vec3(1e-5)), vMvBary);
+      edgeFactor = 1.0 - min(min(a3.x, a3.y), a3.z);
+    }
     if (uWireOnly > 0.5) {
       if (edgeFactor < 0.08) discard;
       gl_FragColor = vec4(uWireColor, edgeFactor);

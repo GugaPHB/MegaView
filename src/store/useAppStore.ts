@@ -3,6 +3,7 @@ import { detectPackingPresetFromName } from "../lib/packingPresets";
 import { inspectFile } from "../lib/protocol";
 import type {
   Alpha2DMode,
+  AnimationClipSummary,
   Bg2DMode,
   ChannelId,
   DecodedTextureData,
@@ -15,7 +16,9 @@ import type {
   PackingPresetId,
   PixelReadout,
   RecentFileEntry,
+  RigSummary,
   ShadingMode,
+  SkeletonViewMode,
   ViewMode,
 } from "../types/megaview";
 
@@ -116,6 +119,13 @@ export interface AppState {
   uvBgMode: "albedo" | "checker" | "grid";
   selectedMaterialUuid: string | null;
   selectedUvIsland: { meshUuid: string; islandId: number } | null;
+  skeletonMode: SkeletonViewMode;
+  rigInfo: RigSummary | null;
+  animations3D: AnimationClipSummary[];
+  activeAnimationIndex: number;
+  animationPlaying: boolean;
+  animationLoop: boolean;
+  animationSpeed: number;
 
   // Actions
   openFilePath: (path: string, opts?: { keepReturnTo3D?: boolean; force?: boolean }) => Promise<void>;
@@ -181,6 +191,16 @@ export interface AppState {
   setUvBgMode: (m: "albedo" | "checker" | "grid") => void;
   setSelectedMaterialUuid: (uuid: string | null) => void;
   setSelectedUvIsland: (sel: { meshUuid: string; islandId: number } | null) => void;
+  setSkeletonMode: (mode: SkeletonViewMode) => void;
+  setRigAndAnimations3D: (
+    rig: RigSummary | null,
+    animations: AnimationClipSummary[],
+    defaultSkeletonMode?: SkeletonViewMode
+  ) => void;
+  setActiveAnimationIndex: (idx: number) => void;
+  setAnimationPlaying: (playing: boolean) => void;
+  setAnimationLoop: (loop: boolean) => void;
+  setAnimationSpeed: (speed: number) => void;
 }
 
 export const useAppStore = create<AppState>((set, get) => ({
@@ -244,6 +264,13 @@ export const useAppStore = create<AppState>((set, get) => ({
   uvBgMode: "albedo",
   selectedMaterialUuid: null,
   selectedUvIsland: null,
+  skeletonMode: "hidden",
+  rigInfo: null,
+  animations3D: [],
+  activeAnimationIndex: -1,
+  animationPlaying: false,
+  animationLoop: true,
+  animationSpeed: 1,
 
   openFilePath: async (path, opts) => {
     if (!opts?.force && get().viewMode === "2d" && get().isDirty2D) {
@@ -315,7 +342,13 @@ export const useAppStore = create<AppState>((set, get) => ({
           returnTo3DPath: null,
           embedded2DTexture: null,
           shadingMode: "full_pbr",
+          wireframeOnly: false,
           selectedUvIsland: null,
+          skeletonMode: "hidden",
+          rigInfo: null,
+          animations3D: [],
+          activeAnimationIndex: -1,
+          animationPlaying: false,
           materials: [],
           meshStats: null,
           loading: true, // View3D will clear loading once model scene finishes uploading
@@ -436,7 +469,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   setImageMeta2D: (imageInfo2D, channelThumbs2D) => set({ imageInfo2D, channelThumbs2D }),
 
   setShadingMode: (shadingMode) => set({ shadingMode }),
-  setWireframe: (wireframe) => set({ wireframe }),
+  setWireframe: (wireframe) =>
+    set((s) => ({ wireframe, wireframeOnly: wireframe ? s.wireframeOnly : false })),
   setWireframeOnly: (wireframeOnly) =>
     set((s) => ({ wireframeOnly, wireframe: wireframeOnly ? true : s.wireframe })),
   setWireframeThickness: (wireframeThickness) => set({ wireframeThickness }),
@@ -459,4 +493,17 @@ export const useAppStore = create<AppState>((set, get) => ({
   setUvBgMode: (uvBgMode) => set({ uvBgMode }),
   setSelectedMaterialUuid: (selectedMaterialUuid) => set({ selectedMaterialUuid }),
   setSelectedUvIsland: (selectedUvIsland) => set({ selectedUvIsland }),
+  setSkeletonMode: (skeletonMode) => set({ skeletonMode }),
+  setRigAndAnimations3D: (rigInfo, animations3D, defaultSkeletonMode = "hidden") =>
+    set({
+      rigInfo,
+      animations3D,
+      activeAnimationIndex: animations3D.length > 0 ? 0 : -1,
+      animationPlaying: false,
+      skeletonMode: defaultSkeletonMode,
+    }),
+  setActiveAnimationIndex: (activeAnimationIndex) => set({ activeAnimationIndex }),
+  setAnimationPlaying: (animationPlaying) => set({ animationPlaying }),
+  setAnimationLoop: (animationLoop) => set({ animationLoop }),
+  setAnimationSpeed: (animationSpeed) => set({ animationSpeed }),
 }));

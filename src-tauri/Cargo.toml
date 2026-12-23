@@ -1,6 +1,6 @@
 [package]
 name = "megaview"
-version = "0.1.3"
+version = "0.1.4"
 description = "MegaView — Unified 2D Texture & 3D PBR/UV Asset Viewer"
 authors = ["MegaView"]
 edition = "2021"

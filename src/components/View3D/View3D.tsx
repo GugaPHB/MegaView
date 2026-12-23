@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import * as THREE from "three";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import {
+  Bone,
   Eye,
   EyeOff,
   Filter,
@@ -9,8 +10,12 @@ import {
   Maximize2,
   PanelRightClose,
   PanelRightOpen,
+  Pause,
+  Play,
   Plus,
   RefreshCw,
+  Repeat,
+  RotateCcw,
   Sun,
   AlertTriangle,
   X,
@@ -34,6 +39,12 @@ const LIGHTING_CARDS: Array<{ id: LightingPresetId; label: string; bg: string }>
   { id: "outdoor", label: "Outdoor", bg: "linear-gradient(180deg, #60a5fa 0%, #bae6fd 52%, #4b5548 53%, #1f2421 100%)" },
   { id: "dark_rim", label: "Rim", bg: "linear-gradient(135deg, #0ea5e9 0%, #0f172a 50%, #f59e0b 100%)" },
 ];
+
+const SPEED_OPTIONS = [0.25, 0.5, 1, 1.5, 2] as const;
+
+function formatTimeSec(sec: number): string {
+  return `${Math.max(0, sec).toFixed(2)}s`;
+}
 
 export const View3D: React.FC = () => {
   const activeFile = useAppStore((s) => s.activeFile);
@@ -60,6 +71,13 @@ export const View3D: React.FC = () => {
   const uvChannel = useAppStore((s) => s.uvChannel);
   const selectedMaterialUuid = useAppStore((s) => s.selectedMaterialUuid);
   const selectedUvIsland = useAppStore((s) => s.selectedUvIsland);
+  const skeletonMode = useAppStore((s) => s.skeletonMode);
+  const rigInfo = useAppStore((s) => s.rigInfo);
+  const animations3D = useAppStore((s) => s.animations3D);
+  const activeAnimationIndex = useAppStore((s) => s.activeAnimationIndex);
+  const animationPlaying = useAppStore((s) => s.animationPlaying);
+  const animationLoop = useAppStore((s) => s.animationLoop);
+  const animationSpeed = useAppStore((s) => s.animationSpeed);
 
   const {
     setShadingMode,
@@ -82,6 +100,12 @@ export const View3D: React.FC = () => {
     setSceneMetadata3D,
     setSelectedMaterialUuid,
     setSelectedUvIsland,
+    setSkeletonMode,
+    setRigAndAnimations3D,
+    setActiveAnimationIndex,
+    setAnimationPlaying,
+    setAnimationLoop,
+    setAnimationSpeed,
     setLoading,
     setError,
     openFilePath,
@@ -100,6 +124,7 @@ export const View3D: React.FC = () => {
   const [stripThumbs, setStripThumbs] = useState<ChannelStripThumb[]>([]);
   const [stripVersion, setStripVersion] = useState(0);
   const stripGeneratedForRef = useRef(-1);
+  const [animTime, setAnimTime] = useState(0);
 
   const axisXLineRef = useRef<SVGLineElement | null>(null);
   const axisXTextRef = useRef<SVGTextElement | null>(null);
@@ -148,6 +173,12 @@ export const View3D: React.FC = () => {
     const viewer = new Viewer3D(canvas, {
       onCameraUpdate: updateGizmoFromQuat,
       onIslandPick: (sel) => setSelectedUvIsland(sel),
+      onAnimationTick: (time, playing) => {
+        setAnimTime(time);
+        if (!playing && useAppStore.getState().animationPlaying) {
+          setAnimationPlaying(false);
+        }
+      },
     });
     viewerRef.current = viewer;
 
@@ -159,7 +190,7 @@ export const View3D: React.FC = () => {
       viewer.dispose();
       viewerRef.current = null;
     };
-  }, [setSelectedUvIsland, updateGizmoFromQuat]);
+  }, [setAnimationPlaying, setSelectedUvIsland, updateGizmoFromQuat]);
 
   // Ensure resize updates cleanly when layout3D or splitRatio changes
   useEffect(() => {
@@ -184,6 +215,8 @@ export const View3D: React.FC = () => {
         setUv1(res.uv1);
         setLoadedMapOptions(res.mapOptions);
         setSceneMetadata3D(res.materials, res.stats);
+        setRigAndAnimations3D(res.rigInfo, res.animations, res.defaultSkeletonMode);
+        setAnimTime(0);
         setSelectedMaterialUuid(null);
         setLoading(false);
       })
@@ -196,7 +229,7 @@ export const View3D: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [activeFile, setError, setLoading, setSceneMetadata3D, setSelectedMaterialUuid]);
+  }, [activeFile, setError, setLoading, setRigAndAnimations3D, setSceneMetadata3D, setSelectedMaterialUuid]);
 
   const uvMapOptions = useMemo(() => {
     if (!viewerRef.current || !materials.length) return loadedMapOptions;
@@ -241,6 +274,20 @@ export const View3D: React.FC = () => {
     showShadows3D,
   ]);
 
+  // Sync Skeleton / Rig visibility mode
+  useEffect(() => {
+    viewerRef.current?.setSkeletonMode(skeletonMode);
+  }, [skeletonMode]);
+
+  // Sync Animation loop & speed
+  useEffect(() => {
+    viewerRef.current?.setAnimationLoop(animationLoop);
+  }, [animationLoop]);
+
+  useEffect(() => {
+    viewerRef.current?.setAnimationSpeed(animationSpeed);
+  }, [animationSpeed]);
+
   // Sync UV Island Highlight onto 3D viewport
   useEffect(() => {
     viewerRef.current?.highlightUvIsland(selectedUvIsland, uvChannel);
@@ -274,10 +321,24 @@ export const View3D: React.FC = () => {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+      if (e.code === "Space" && animations3D.length > 0) {
+        e.preventDefault();
+        const next = !animationPlaying;
+        setAnimationPlaying(next);
+        viewerRef.current?.setAnimationPlaying(next);
+        return;
+      }
       const k = e.key.toLowerCase();
       if (k === "f") viewerRef.current?.frameCamera();
       else if (k === "w") setWireframe(!wireframe);
       else if (k === "x") setXray(!xray);
+      else if (k === "b" && rigInfo?.hasSkeleton) {
+        if (e.shiftKey) {
+          setSkeletonMode(skeletonMode === "only" ? "overlay" : "only");
+        } else {
+          setSkeletonMode(skeletonMode === "hidden" ? "overlay" : "hidden");
+        }
+      }
       else if (k === "u") setLayout3D(layout3D === "split" ? "3d" : "split");
       else if (k === "c") setShowChannelStrip(!showChannelStrip);
       else if (k === "1") setShadingMode("full_pbr");
@@ -287,16 +348,51 @@ export const View3D: React.FC = () => {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
+    animationPlaying,
+    animations3D.length,
     layout3D,
+    rigInfo?.hasSkeleton,
+    setAnimationPlaying,
     setLayout3D,
     setShadingMode,
     setShowChannelStrip,
+    setSkeletonMode,
     setWireframe,
     setXray,
     showChannelStrip,
+    skeletonMode,
     wireframe,
     xray,
   ]);
+
+  const activeClip =
+    activeAnimationIndex >= 0 && activeAnimationIndex < animations3D.length
+      ? animations3D[activeAnimationIndex]
+      : null;
+
+  const handleTogglePlay = () => {
+    if (!animations3D.length) return;
+    const next = !animationPlaying;
+    setAnimationPlaying(next);
+    viewerRef.current?.setAnimationPlaying(next);
+  };
+
+  const handleSelectClip = (idx: number) => {
+    setActiveAnimationIndex(idx);
+    setAnimTime(0);
+    viewerRef.current?.selectAnimation(idx);
+  };
+
+  const handleSeek = (t: number) => {
+    setAnimTime(t);
+    viewerRef.current?.seekAnimation(t);
+  };
+
+  const handleResetBindPose = () => {
+    setAnimationPlaying(false);
+    setAnimTime(0);
+    viewerRef.current?.resetBindPose();
+  };
 
   const handleOpenSlotIn2D = async (
     materialUuid: string,
@@ -497,6 +593,99 @@ export const View3D: React.FC = () => {
             >
               <Maximize2 className="w-3.5 h-3.5" />
             </button>
+
+            {/* Floating Bottom Animation Player Bar */}
+            {animations3D.length > 0 && activeClip && !showChannelStrip && (
+              <div
+                data-testid="anim-bar"
+                className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 max-w-[calc(100%-8rem)] flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#1A1D24]/95 border border-[#2A2F3A] shadow-2xl backdrop-blur-md text-[11px]"
+              >
+                <button
+                  type="button"
+                  data-testid="anim-play-btn"
+                  onClick={handleTogglePlay}
+                  title={animationPlaying ? "Pausar (Space)" : "Reproduzir (Space)"}
+                  className="w-7 h-7 shrink-0 rounded-lg bg-[#3B82F6] hover:bg-[#2563EB] text-white flex items-center justify-center cursor-pointer transition shadow"
+                >
+                  {animationPlaying ? (
+                    <Pause className="w-3.5 h-3.5" />
+                  ) : (
+                    <Play className="w-3.5 h-3.5 translate-x-[0.5px]" />
+                  )}
+                </button>
+
+                <select
+                  data-testid="anim-clip-select"
+                  value={activeAnimationIndex}
+                  onChange={(e) => handleSelectClip(Number(e.target.value))}
+                  className="max-w-[160px] px-2 py-1 rounded-md bg-[#121418] border border-[#2A2F3A] text-gray-200 outline-none cursor-pointer"
+                  title="Selecionar animação"
+                >
+                  {animations3D.map((clip) => (
+                    <option key={clip.index} value={clip.index}>
+                      {clip.name} ({formatTimeSec(clip.duration)})
+                    </option>
+                  ))}
+                </select>
+
+                <input
+                  type="range"
+                  data-testid="anim-scrubber"
+                  min={0}
+                  max={Math.max(0.01, activeClip.duration)}
+                  step={0.01}
+                  value={Math.min(animTime, Math.max(0.01, activeClip.duration))}
+                  onChange={(e) => handleSeek(Number(e.target.value))}
+                  className="mv-slider w-32 shrink"
+                  title="Linha do tempo da animação"
+                />
+
+                <span
+                  data-testid="anim-timecode"
+                  className="font-mono text-[10px] text-gray-300 shrink-0 w-[78px] text-center"
+                >
+                  {formatTimeSec(animTime)} / {formatTimeSec(activeClip.duration)}
+                </span>
+
+                <select
+                  data-testid="anim-speed-select"
+                  value={animationSpeed}
+                  onChange={(e) => setAnimationSpeed(Number(e.target.value))}
+                  className="px-1.5 py-1 rounded-md bg-[#121418] border border-[#2A2F3A] font-mono text-[10px] text-gray-200 outline-none cursor-pointer"
+                  title="Velocidade da animação"
+                >
+                  {SPEED_OPTIONS.map((sp) => (
+                    <option key={sp} value={sp}>
+                      {sp}×
+                    </option>
+                  ))}
+                </select>
+
+                <button
+                  type="button"
+                  data-testid="anim-loop-btn"
+                  onClick={() => setAnimationLoop(!animationLoop)}
+                  title={animationLoop ? "Loop ativado" : "Reproduzir uma vez"}
+                  className={`p-1.5 rounded-md border cursor-pointer transition ${
+                    animationLoop
+                      ? "bg-[#0E7490]/50 border-[#22D3EE]/50 text-[#67E8F9]"
+                      : "bg-[#121418] border-[#2A2F3A] text-gray-400 hover:text-gray-200"
+                  }`}
+                >
+                  <Repeat className="w-3.5 h-3.5" />
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="anim-bindpose-btn"
+                  onClick={handleResetBindPose}
+                  title="Resetar para Bind Pose (T-Pose)"
+                  className="p-1.5 rounded-md bg-[#121418] hover:bg-[#252A35] border border-[#2A2F3A] text-gray-300 hover:text-white cursor-pointer transition"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
 
             {/* Floating Bottom 8-Thumbnail Channel Quick-Strip */}
             {showChannelStrip && stripThumbs.length > 0 && (
@@ -790,6 +979,148 @@ export const View3D: React.FC = () => {
               </div>
             )}
 
+            {/* RIG & ANIMATION */}
+            {(rigInfo?.hasSkeleton || animations3D.length > 0) && (
+              <div
+                data-testid="inspector-rig-section"
+                className="p-3.5 border-b border-[#2A2F3A] space-y-2.5 text-[11px]"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold tracking-wider text-amber-300 flex items-center gap-1.5">
+                    <Bone className="w-3.5 h-3.5 text-amber-400" /> RIG &amp; ANIMATION
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {rigInfo?.hasSkeleton && (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/35 text-[10px] font-mono text-amber-300">
+                        {rigInfo.boneCount} bones
+                      </span>
+                    )}
+                    {animations3D.length > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-[#3B82F6]/15 border border-[#38BDF8]/35 text-[10px] font-mono text-[#7DD3FC]">
+                        {animations3D.length} clips
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {rigInfo?.hasSkeleton && (
+                  <div className="space-y-1.5">
+                    <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-[#121418] border border-[#2A2F3A]">
+                      {(
+                        [
+                          { id: "hidden", label: "Oculto" },
+                          { id: "overlay", label: "Mostrar Rig" },
+                          { id: "only", label: "Isolar Rig" },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          data-testid={`rig-mode-${opt.id}`}
+                          onClick={() => setSkeletonMode(opt.id)}
+                          className={`py-1 rounded-md text-[10px] font-medium transition cursor-pointer ${
+                            skeletonMode === opt.id
+                              ? "bg-amber-500/25 text-amber-200 border border-amber-400/45 shadow-xs"
+                              : "text-gray-400 hover:text-gray-200 border border-transparent"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {rigInfo.skinnedMeshCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleResetBindPose}
+                        className="w-full py-1 px-2 rounded-md bg-[#14171D] hover:bg-[#252A35] border border-[#2A2F3A] text-[10px] text-gray-300 hover:text-white flex items-center justify-center gap-1.5 cursor-pointer transition"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        Bind Pose (T-Pose)
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {animations3D.length > 0 && activeClip && (
+                  <div className="space-y-2 pt-1 border-t border-[#262B36]">
+                    <select
+                      value={activeAnimationIndex}
+                      onChange={(e) => handleSelectClip(Number(e.target.value))}
+                      className="w-full px-2 py-1 rounded bg-[#14171D] border border-[#2A2F3A] text-[11px] text-gray-200 outline-none cursor-pointer"
+                    >
+                      {animations3D.map((clip) => (
+                        <option key={clip.index} value={clip.index}>
+                          {clip.name} ({formatTimeSec(clip.duration)})
+                        </option>
+                      ))}
+                    </select>
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={handleTogglePlay}
+                        className="px-2.5 py-1 rounded-md bg-[#3B82F6] hover:bg-[#2563EB] text-white font-medium flex items-center gap-1 cursor-pointer transition"
+                      >
+                        {animationPlaying ? (
+                          <>
+                            <Pause className="w-3 h-3" /> Pausar
+                          </>
+                        ) : (
+                          <>
+                            <Play className="w-3 h-3" /> Play
+                          </>
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setAnimationLoop(!animationLoop)}
+                        className={`p-1 rounded-md border cursor-pointer transition ${
+                          animationLoop
+                            ? "bg-[#0E7490]/50 border-[#22D3EE]/50 text-[#67E8F9]"
+                            : "bg-[#14171D] border-[#2A2F3A] text-gray-400"
+                        }`}
+                        title={animationLoop ? "Loop ativado" : "Sem loop"}
+                      >
+                        <Repeat className="w-3.5 h-3.5" />
+                      </button>
+
+                      <select
+                        value={animationSpeed}
+                        onChange={(e) => setAnimationSpeed(Number(e.target.value))}
+                        className="ml-auto px-1.5 py-1 rounded bg-[#14171D] border border-[#2A2F3A] font-mono text-[10px] text-gray-200 outline-none cursor-pointer"
+                      >
+                        {SPEED_OPTIONS.map((sp) => (
+                          <option key={sp} value={sp}>
+                            {sp}×
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="space-y-0.5">
+                      <div className="flex justify-between font-mono text-[10px] text-gray-400">
+                        <span>Timeline</span>
+                        <span>
+                          {formatTimeSec(animTime)} / {formatTimeSec(activeClip.duration)}
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={Math.max(0.01, activeClip.duration)}
+                        step={0.01}
+                        value={Math.min(animTime, Math.max(0.01, activeClip.duration))}
+                        onChange={(e) => handleSeek(Number(e.target.value))}
+                        className="mv-slider w-full"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* MATERIALS */}
             <div className="p-3.5 border-b border-[#2A2F3A] space-y-2.5">
               <div className="flex items-center justify-between">
@@ -1062,12 +1393,26 @@ export const View3D: React.FC = () => {
               : shadingMode === "full_pbr"
                 ? "PBR Ready"
                 : shadingMode.replace("_", " ").toUpperCase()}
-            {wireframe ? " + Wireframe" : ""}
+            {wireframe ? (wireframeOnly ? " (Wire Only)" : " + Wireframe") : ""}
           </span>
+          {rigInfo?.hasSkeleton && (
+            <>
+              <span>·</span>
+              <span className="text-amber-300">{rigInfo.boneCount} bones</span>
+            </>
+          )}
+          {animations3D.length > 0 && (
+            <>
+              <span>·</span>
+              <span className="text-[#7DD3FC]">{animations3D.length} anims</span>
+            </>
+          )}
           <span>·</span>
           <span>UV Sync On</span>
           <span>·</span>
-          <span className="text-emerald-400">On-Demand GPU (0% Idle)</span>
+          <span className={animationPlaying ? "text-[#38BDF8]" : "text-emerald-400"}>
+            {animationPlaying ? "Animating" : "On-Demand GPU (0% Idle)"}
+          </span>
         </div>
 
         <button

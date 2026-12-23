@@ -7,12 +7,19 @@ varying vec3 vNormalView;
 varying vec3 vViewPos;
 varying vec3 vMvBary;
 
+#include <common>
+#include <skinning_pars_vertex>
+
 void main() {
   vMvBary = aBary;
-  vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
-  vViewPos = -mvPos.xyz;
-  vNormalView = normalize(normalMatrix * normal);
-  gl_Position = projectionMatrix * mvPos;
+  #include <beginnormal_vertex>
+  #include <skinbase_vertex>
+  #include <skinnormal_vertex>
+  #include <begin_vertex>
+  #include <skinning_vertex>
+  #include <project_vertex>
+  vViewPos = -mvPosition.xyz;
+  vNormalView = normalize(normalMatrix * objectNormal);
 }
 `;
 
@@ -38,9 +45,13 @@ void main() {
   float alpha = clamp(uXrayOpacity * (0.28 + fresnel * 1.45), 0.06, 0.95);
 
   if (uWire > 0.5 || uWireOnly > 0.5) {
-    vec3 d = fwidth(vMvBary);
-    vec3 a3 = smoothstep(vec3(0.0), max(d * max(uWireThickness, 0.45), vec3(1e-5)), vMvBary);
-    float edgeFactor = 1.0 - min(min(a3.x, a3.y), a3.z);
+    float barySum = vMvBary.x + vMvBary.y + vMvBary.z;
+    float edgeFactor = 0.0;
+    if (barySum > 0.01) {
+      vec3 d = fwidth(vMvBary);
+      vec3 a3 = smoothstep(vec3(0.0), max(d * max(uWireThickness, 0.45), vec3(1e-5)), vMvBary);
+      edgeFactor = 1.0 - min(min(a3.x, a3.y), a3.z);
+    }
     if (uWireOnly > 0.5) {
       if (edgeFactor < 0.08) discard;
       gl_FragColor = vec4(uWireColor, edgeFactor * 0.95);

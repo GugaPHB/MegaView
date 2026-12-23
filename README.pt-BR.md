@@ -85,7 +85,8 @@ Baixe os instaladores prontos na página de [**Releases do GitHub**](https://git
 ### 3D — Visualizador PBR, Topologia Nativa & Editor UV
 - **Shader PBR Completo + GPU Swizzle**: suporte nativo a texturas empacotadas da **Unreal Engine (`ORM` — Occlusion, Roughness, Metalness)**, `ARM`, `RMA`, `MRAO`, `glTF Metallic-Roughness` e `Unity Mask Map`, além de detecção automática de *Normal Maps* **DirectX vs OpenGL**.
 - **Descoberta Automática e Slot Manual**: localiza texturas na mesma pasta, subpastas (`Textures/`, `*.fbm/`) e pastas irmãs (`../Textures/`, `../Maps/`, `../Materials/`). Clique diretamente no slot para adicionar, trocar, remover ou abrir a textura na aba **2D**.
-- **Wireframe com Topologia Real (Quads & N-gons)**: em `.obj` e `.fbx`, faces em *quads* ou *n-gons* são exibidas sem as linhas diagonais artificiais da triangulação — tanto no viewport 3D quanto no Mapa UV — mantendo triângulos originais apenas onde o arquivo realmente possui triângulos.
+- **Wireframe com Topologia Real e Texturas (Estático e com Rig)**: em `.obj` e `.fbx`, faces em *quads* ou *n-gons* são exibidas sem as diagonais artificiais da triangulação — tanto no viewport 3D quanto no Mapa UV. O wireframe sobrepõe diretamente as texturas PBR completas (inclusive em malhas com rig `SkinnedMesh`), mantendo `Wireframe Only` apenas como opção.
+- **Visualizador de Skeleton / Rig e Player de Animações**: detecta automaticamente ossos e clipes em arquivos `.glb`/`.gltf`/`.fbx`/`.dae`. Permite **Ocultar / Mostrar Rig / Isolar Rig**, voltar para **Bind Pose (T-Pose)**, selecionar entre múltiplas animações, **Play / Pause**, *scrubber* da linha do tempo, controle de velocidade (`0.25×`–`2×`) e loop (mantendo **0% GPU idle** quando pausado).
 - **Modos de Renderização & Inspeção**: `Full PBR`, `Unlit`, `Clay`, `X-Ray` Fresnel ajustável, `Wireframe` sobreposto ou `Wireframe Only`, `Canais Rápidos`, iluminação ambiente (`Studio`, `Neutral`, `Outdoor`, `Rim`) e controle de azimute/elevação do sol.
 - **Vista Dupla `3D | UV` em GPU**: renderização WebGL2 de alta velocidade com suporte a `UV0`/`UV1`, seletor interativo de mapas PBR no fundo da UV (`Albedo`, `Normal`, `ORM`, canais individuais `R/G/B`, `Checker`, `Grade`) e seleção sincronizada de ilhas UV com preenchimento amarelo e **borda externa branca nítida**.
 
@@ -114,6 +115,7 @@ Baixe os instaladores prontos na página de [**Releases do GitHub**](https://git
 | **2D** | `Ctrl+S` · `Ctrl+Shift+S` | Salvar · Salvar Como |
 | **2D** | `Ctrl+Z` / `Ctrl+Y` · `Ctrl+C` | Desfazer / Refazer · Copiar PNG |
 | **2D / 3D** | `F` ou Duplo Clique | Ajustar imagem / Enquadrar modelo na tela |
+| **3D** | `Space` · `B` / `Shift+B` | Play/Pause animação · Mostrar/Ocultar ou Isolar Rig |
 | **3D** | Botão Esquerdo / Direito / Scroll | Orbitar / Mover (Pan) / Zoom |
 | **Geral** | `←` / `→` | Navegar para o arquivo anterior / próximo da pasta |
 
