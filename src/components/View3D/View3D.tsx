@@ -6,7 +6,6 @@ import {
   Eye,
   EyeOff,
   Filter,
-  Layers,
   Maximize2,
   PanelRightClose,
   PanelRightOpen,
@@ -21,15 +20,15 @@ import {
   X,
 } from "lucide-react";
 import { PACKING_PRESETS, PACKING_PRESET_LIST } from "../../lib/packingPresets";
+import { SHADING_MODES } from "../../lib/shadingModes";
 import { EXTENSIONS_2D, isTauriRuntime } from "../../lib/protocol";
-import { Viewer3D, type ChannelStripThumb, type UvBackgroundMapOption } from "../../engine3d/Viewer3D";
+import { Viewer3D, type UvBackgroundMapOption } from "../../engine3d/Viewer3D";
 import type { UvSceneData } from "../../engine3d/uvExtractor";
 import { useAppStore } from "../../store/useAppStore";
 import type {
   LightingPresetId,
   MaterialSlotKind,
   PackingPresetId,
-  ShadingMode,
 } from "../../types/megaview";
 import { UVCanvas } from "./UVCanvas";
 
@@ -65,7 +64,6 @@ export const View3D: React.FC = () => {
   const envRotation = useAppStore((s) => s.envRotation);
   const showGrid3D = useAppStore((s) => s.showGrid3D);
   const showShadows3D = useAppStore((s) => s.showShadows3D);
-  const showChannelStrip = useAppStore((s) => s.showChannelStrip);
   const materials = useAppStore((s) => s.materials);
   const meshStats = useAppStore((s) => s.meshStats);
   const uvChannel = useAppStore((s) => s.uvChannel);
@@ -96,7 +94,6 @@ export const View3D: React.FC = () => {
     setEnvIntensity,
     setShowGrid3D,
     setShowShadows3D,
-    setShowChannelStrip,
     setSceneMetadata3D,
     setSelectedMaterialUuid,
     setSelectedUvIsland,
@@ -122,9 +119,6 @@ export const View3D: React.FC = () => {
   const [uv0, setUv0] = useState<UvSceneData | null>(null);
   const [uv1, setUv1] = useState<UvSceneData | null>(null);
   const [loadedMapOptions, setLoadedMapOptions] = useState<UvBackgroundMapOption[]>([]);
-  const [stripThumbs, setStripThumbs] = useState<ChannelStripThumb[]>([]);
-  const [stripVersion, setStripVersion] = useState(0);
-  const stripGeneratedForRef = useRef(-1);
   const [animTime, setAnimTime] = useState(0);
 
   const axisXLineRef = useRef<SVGLineElement | null>(null);
@@ -134,8 +128,6 @@ export const View3D: React.FC = () => {
   const axisZLineRef = useRef<SVGLineElement | null>(null);
   const axisZTextRef = useRef<SVGTextElement | null>(null);
 
-  const shadingStateRef = useRef({ mode: shadingMode, xray });
-  shadingStateRef.current = { mode: shadingMode, xray };
 
   const splitDragRef = useRef(false);
   const pointerDownPos = useRef({ x: 0, y: 0, shiftRight: false, az: 0, el: 0 });
@@ -204,9 +196,6 @@ export const View3D: React.FC = () => {
     if (!activeFile || activeFile.kind !== "3d" || !viewerRef.current) return;
     let cancelled = false;
     setLoading(true);
-    stripGeneratedForRef.current = -1;
-    setStripThumbs([]);
-    setStripVersion((v) => v + 1);
 
     viewerRef.current
       .loadModel(activeFile)
@@ -296,30 +285,6 @@ export const View3D: React.FC = () => {
     viewerRef.current?.highlightUvIsland(selectedUvIsland, uvChannel);
   }, [selectedUvIsland, uvChannel]);
 
-  // Lazily render Channel Quick-Strip thumbnails asynchronously (non-blocking) when opened
-  useEffect(() => {
-    if (!showChannelStrip || !viewerRef.current || !meshStats) return;
-    if (stripGeneratedForRef.current === stripVersion) return;
-    stripGeneratedForRef.current = stripVersion;
-    let cancelled = false;
-    let finished = false;
-    void viewerRef.current
-      .renderChannelStripThumbnailsAsync(
-        () => shadingStateRef.current,
-        (thumbs) => {
-          if (!cancelled) setStripThumbs(thumbs);
-        },
-        () => cancelled
-      )
-      .then(() => {
-        if (!cancelled) finished = true;
-      });
-    return () => {
-      cancelled = true;
-      if (!finished) stripGeneratedForRef.current = -1;
-    };
-  }, [meshStats, showChannelStrip, stripVersion]);
-
   // Keyboard shortcuts for 3D Mode
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -343,10 +308,10 @@ export const View3D: React.FC = () => {
         }
       }
       else if (k === "u") setLayout3D(layout3D === "split" ? "3d" : "split");
-      else if (k === "c") setShowChannelStrip(!showChannelStrip);
-      else if (k === "1") setShadingMode("full_pbr");
-      else if (k === "2") setShadingMode("unlit");
-      else if (k === "3") setShadingMode("clay");
+      else {
+        const mode = SHADING_MODES.find((m) => m.key === k);
+        if (mode) setShadingMode(mode.id);
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -358,11 +323,9 @@ export const View3D: React.FC = () => {
     setAnimationPlaying,
     setLayout3D,
     setShadingMode,
-    setShowChannelStrip,
     setSkeletonMode,
     setWireframe,
     setXray,
-    showChannelStrip,
     skeletonMode,
     wireframe,
     xray,
@@ -432,9 +395,6 @@ export const View3D: React.FC = () => {
       if (!filePath) return;
       const next = await viewer.assignMaterialSlotTexture(materialUuid, slotKind, filePath);
       setSceneMetadata3D(next, meshStats);
-      stripGeneratedForRef.current = -1;
-      setStripThumbs([]);
-      setStripVersion((v) => v + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -448,9 +408,6 @@ export const View3D: React.FC = () => {
     if (!viewer) return;
     const next = viewer.clearMaterialSlotTexture(materialUuid, slotKind);
     setSceneMetadata3D(next, meshStats);
-    stripGeneratedForRef.current = -1;
-    setStripThumbs([]);
-    setStripVersion((v) => v + 1);
   };
 
   const handleViewportPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -598,7 +555,7 @@ export const View3D: React.FC = () => {
             </button>
 
             {/* Floating Bottom Animation Player Bar */}
-            {animations3D.length > 0 && activeClip && !showChannelStrip && (
+            {animations3D.length > 0 && activeClip && (
               <div
                 data-testid="anim-bar"
                 className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 max-w-[calc(100%-8rem)] flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#1A1D24]/95 border border-[#2A2F3A] shadow-2xl backdrop-blur-md text-[11px]"
@@ -687,46 +644,6 @@ export const View3D: React.FC = () => {
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                 </button>
-              </div>
-            )}
-
-            {/* Floating Bottom 8-Thumbnail Channel Quick-Strip */}
-            {showChannelStrip && stripThumbs.length > 0 && (
-              <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 p-1.5 rounded-xl bg-[#1A1D24]/95 border border-[#2A2F3A] shadow-2xl backdrop-blur-md">
-                {stripThumbs.map((item) => {
-                  const active = !xray && shadingMode === item.mode;
-                  return (
-                    <button
-                      key={item.mode}
-                      onClick={() => {
-                        if (xray) setXray(false);
-                        setShadingMode(item.mode);
-                      }}
-                      className="flex flex-col items-center gap-1 group cursor-pointer"
-                    >
-                      <div
-                        className={`w-12 h-12 rounded-lg overflow-hidden border transition ${
-                          active
-                            ? "border-[#38BDF8] shadow-[0_0_8px_rgba(56,189,248,0.5)]"
-                            : "border-[#2A2F3A] group-hover:border-gray-400"
-                        }`}
-                      >
-                        <img
-                          src={item.dataUrl}
-                          alt={item.label}
-                          className="w-full h-full object-cover"
-                        />
-                      </div>
-                      <span
-                        className={`text-[10px] ${
-                          active ? "text-[#7DD3FC] font-medium" : "text-gray-400"
-                        }`}
-                      >
-                        {item.label}
-                      </span>
-                    </button>
-                  );
-                })}
               </div>
             )}
           </div>
@@ -1130,27 +1047,6 @@ export const View3D: React.FC = () => {
                 <span className="text-[11px] font-semibold tracking-wider text-gray-400">
                   MATERIALS ({materials.length})
                 </span>
-                <select
-                  value={shadingMode}
-                  onChange={(e) => {
-                    if (xray) setXray(false);
-                    setShadingMode(e.target.value as ShadingMode);
-                  }}
-                  className="px-2 py-0.5 rounded bg-[#14171D] border border-[#2A2F3A] text-[11px] text-gray-300 outline-none"
-                  title="Canal de Inspeção"
-                >
-                  <option value="full_pbr">Full PBR</option>
-                  <option value="unlit">Unlit (Albedo)</option>
-                  <option value="clay">Clay (Grey)</option>
-                  <option value="normal">Normal Map</option>
-                  <option value="roughness">Roughness</option>
-                  <option value="metalness">Metalness</option>
-                  <option value="ao">Ambient Occlusion</option>
-                  <option value="emissive">Emissive</option>
-                  <option value="opacity">Opacity</option>
-                  <option value="normal_geom">Normal Geom</option>
-                  <option value="uv_checker">UV Checker</option>
-                </select>
               </div>
 
               {materials.map((mat) => (
@@ -1223,9 +1119,6 @@ export const View3D: React.FC = () => {
                           e.target.value as PackingPresetId
                         );
                         setSceneMetadata3D(next, meshStats);
-                        stripGeneratedForRef.current = -1;
-                        setStripThumbs([]);
-                        setStripVersion((v) => v + 1);
                       }}
                       className="px-2 py-1 rounded bg-[#1A1D24] border border-[#2A2F3A] text-[11px] text-gray-200 outline-none"
                       title="Padrão de empacotamento PBR"
@@ -1392,10 +1285,10 @@ export const View3D: React.FC = () => {
           <span>·</span>
           <span>
             {xray
-              ? "X-Ray Fresnel"
+              ? "X-Ray"
               : shadingMode === "full_pbr"
                 ? "PBR Ready"
-                : shadingMode.replace("_", " ").toUpperCase()}
+                : SHADING_MODES.find((m) => m.id === shadingMode)?.label}
             {wireframe ? (wireframeOnly ? " (Wire Only)" : " + Wireframe") : ""}
           </span>
           {rigInfo?.hasSkeleton && (
@@ -1417,19 +1310,6 @@ export const View3D: React.FC = () => {
             {animationPlaying ? "Animating" : "On-Demand GPU (0% Idle)"}
           </span>
         </div>
-
-        <button
-          onClick={() => setShowChannelStrip(!showChannelStrip)}
-          className={`flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] cursor-pointer transition ${
-            showChannelStrip
-              ? "bg-[#3B82F6]/20 text-[#7DD3FC] border border-[#3B82F6]/40"
-              : "bg-[#222630] hover:bg-[#2C313E] text-gray-300"
-          }`}
-          title="Alternar faixa de miniaturas de canais (C)"
-        >
-          <Layers className="w-3 h-3" />
-          Canais Rápidos
-        </button>
       </footer>
     </div>
   );

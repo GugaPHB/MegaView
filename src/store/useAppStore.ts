@@ -118,7 +118,6 @@ export interface AppState {
   envRotation: number;
   showGrid3D: boolean;
   showShadows3D: boolean;
-  showChannelStrip: boolean;
   materials: MaterialSummary[];
   meshStats: MeshStats | null;
   uvChannel: 0 | 1;
@@ -194,7 +193,6 @@ export interface AppState {
   setEnvRotation: (r: number) => void;
   setShowGrid3D: (v: boolean) => void;
   setShowShadows3D: (v: boolean) => void;
-  setShowChannelStrip: (v: boolean) => void;
   setSceneMetadata3D: (materials: MaterialSummary[], stats: MeshStats | null) => void;
   setUvChannel: (c: 0 | 1) => void;
   setUvBgMode: (m: "albedo" | "checker" | "grid") => void;
@@ -342,7 +340,6 @@ export const useAppStore = create<AppState>((set, get) => ({
   envRotation: 0,
   showGrid3D: true,
   showShadows3D: true,
-  showChannelStrip: false,
   materials: [],
   meshStats: null,
   uvChannel: 0,
@@ -532,7 +529,6 @@ export const useAppStore = create<AppState>((set, get) => ({
   setEnvRotation: (envRotation) => set({ envRotation }),
   setShowGrid3D: (showGrid3D) => set({ showGrid3D }),
   setShowShadows3D: (showShadows3D) => set({ showShadows3D }),
-  setShowChannelStrip: (showChannelStrip) => set({ showChannelStrip }),
   setSceneMetadata3D: (materials, meshStats) => set({ materials, meshStats }),
   setUvChannel: (uvChannel) => set({ uvChannel }),
   setUvBgMode: (uvBgMode) => set({ uvBgMode }),

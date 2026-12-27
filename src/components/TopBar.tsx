@@ -16,6 +16,7 @@ import { isTauriRuntime } from "../lib/protocol";
 import { viewerFor } from "../lib/viewerRegistry";
 import { useAppStore } from "../store/useAppStore";
 import type { ChannelId } from "../types/megaview";
+import { ShadingModeBar } from "./ShadingModeBar";
 
 function formatCompactTris(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M tris`;
@@ -35,7 +36,6 @@ export const TopBar: React.FC = () => {
   const editMode = useAppStore((s) => s.editMode);
   const isDirty2D = useAppStore((s) => s.isDirty2D);
 
-  const shadingMode = useAppStore((s) => s.shadingMode);
   const wireframe = useAppStore((s) => s.wireframe);
   const xray = useAppStore((s) => s.xray);
   const skeletonMode = useAppStore((s) => s.skeletonMode);
@@ -51,7 +51,6 @@ export const TopBar: React.FC = () => {
     soloChannel2D,
     resetChannels2D,
     setEditMode,
-    setShadingMode,
     setWireframe,
     setXray,
     setSkeletonMode,
@@ -143,7 +142,7 @@ export const TopBar: React.FC = () => {
 
         {viewMode !== "welcome" && viewMode !== "boot" && (
           <>
-            <div className="min-w-0 flex items-center gap-2">
+            <div className={`min-w-0 flex items-center gap-2 ${viewMode === "3d" ? "max-[860px]:hidden" : ""}`}>
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
                   <span className="text-xs font-semibold text-gray-100 truncate max-w-[200px]">
@@ -190,7 +189,7 @@ export const TopBar: React.FC = () => {
           className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#222631] hover:bg-[#2B3140] border border-[#2F3543] text-xs text-gray-200 cursor-pointer shrink-0"
         >
           <FolderOpen className="w-3.5 h-3.5 text-[#38BDF8]" />
-          <span className="hidden sm:inline">Abrir</span>
+          <span className={viewMode === "3d" ? "max-[860px]:hidden" : ""}>Abrir</span>
         </button>
       </div>
 
@@ -261,34 +260,7 @@ export const TopBar: React.FC = () => {
 
         {viewMode === "3d" && (
           <div className="flex items-center gap-2">
-            {/* Full PBR | Unlit | Clay */}
-            <div className="flex items-center p-0.5 rounded-lg bg-[#121418] border border-[#2A2F3A]">
-              {(
-                [
-                  { id: "full_pbr", label: "Full PBR" },
-                  { id: "unlit", label: "Unlit" },
-                  { id: "clay", label: "Clay" },
-                ] as const
-              ).map((m) => {
-                const active = !xray && shadingMode === m.id;
-                return (
-                  <button
-                    key={m.id}
-                    onClick={() => {
-                      if (xray) setXray(false);
-                      setShadingMode(m.id);
-                    }}
-                    className={`px-3 py-1 rounded-md text-xs font-medium transition cursor-pointer ${
-                      active
-                        ? "bg-[#3B82F6] text-white shadow"
-                        : "text-gray-400 hover:text-gray-200"
-                    }`}
-                  >
-                    {m.label}
-                  </button>
-                );
-              })}
-            </div>
+            <ShadingModeBar />
 
             {/* Wire | X-Ray */}
             <div className="flex items-center gap-1 p-0.5 rounded-lg bg-[#121418] border border-[#2A2F3A]">
@@ -306,7 +278,7 @@ export const TopBar: React.FC = () => {
               </button>
               <button
                 onClick={() => setXray(!xray)}
-                title="Alternar X-Ray Fresnel (X)"
+                title="Alternar X-Ray translúcido (X)"
                 className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition cursor-pointer ${
                   xray
                     ? "bg-[#0E7490]/60 text-[#67E8F9] border border-[#22D3EE]/50 shadow-[0_0_10px_rgba(34,211,238,0.25)]"

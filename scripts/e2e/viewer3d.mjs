@@ -3,8 +3,10 @@
 import path from "node:path";
 import { assert, launch, wait } from "./harness.mjs";
 
+// LARGURA=1900 testa a barra de cima com todos os canais; o padrão testa a janela estreita.
 const [exe, shots, model = "test-assets/SM_TestProp.glb"] = process.argv.slice(2);
-const app = await launch(exe, [path.resolve(model)]);
+const width = Number(process.env.LARGURA || 1280);
+const app = await launch(exe, [path.resolve(model)], { width });
 let failed = 0;
 const test = async (name, fn) => {
   try {
@@ -84,6 +86,15 @@ for (const preset of ["Studio", "Outdoor", "Rim", "Neutral"]) {
     return `brilho ${c.light}, cor ${c.sat}`;
   });
 }
+await test("luz e sombra não mudam sozinhas depois que a câmera para", async () => {
+  await button("Studio");
+  await button("Neutral");
+  const seen = [];
+  for (const start = performance.now(); performance.now() - start < 1500; ) seen.push(await colors());
+  const spread = (k) => Math.max(...seen.map((c) => c[k])) - Math.min(...seen.map((c) => c[k]));
+  assert(spread("light") <= 1 && spread("sat") <= 1, `variou brilho ${spread("light")}, cor ${spread("sat")}`);
+  return `${seen.length} fotos`;
+});
 await test("X-Ray mantém as texturas e desligar devolve a imagem", async () => {
   const before = await colors();
   await button("X-Ray");
@@ -97,9 +108,42 @@ await test("X-Ray mantém as texturas e desligar devolve a imagem", async () => 
   assert(Math.abs(after.light - before.light) <= 1 && Math.abs(after.sat - before.sat) <= 1, "não voltou ao normal");
   return `cor ${before.sat} → ${xray.sat} → ${after.sat}`;
 });
+await test("todos os canais na barra de cima, sem repetir embaixo nem no inspetor", async () => {
+  const bar = await app.evaluate(`(() => {
+    const el = document.querySelector('[data-testid="shading-modes"]');
+    return {
+      labels: [...el.querySelectorAll("button, option:not([disabled])")].map((x) => x.textContent.trim()),
+      buttons: el.querySelectorAll("button").length,
+      overflow: document.querySelector("header").scrollWidth - innerWidth,
+      again: [...document.querySelectorAll("button, option")].filter((x) => x.textContent.trim() === "Roughness").length,
+    };
+  })()`);
+  assert(bar.labels.length === 11 && bar.again === 1 && bar.overflow <= 1, JSON.stringify(bar));
+  assert(!(await app.text()).includes("Canais Rápidos"), "a faixa antiga continua");
+  await shot("3d-barra");
+  return `${bar.buttons} botões + ${11 - bar.buttons} no menu`;
+});
+await test("teclas 1 a 8 e menu Mais trocam o canal", async () => {
+  const status = () => app.evaluate(`document.querySelector("footer").innerText`);
+  for (const [key, label] of [["4", "Normal"], ["5", "Roughness"], ["7", "AO"], ["8", "UV Checker"]]) {
+    await app.key(key);
+    // A primeira troca de um modelo pesado prepara os materiais e pode demorar.
+    await app.until(async () => (await status()).includes(label), `tecla ${key} abrir ${label}`, 3000);
+  }
+  await app.evaluate(`(() => { const s = document.querySelector('[data-testid="shading-more"]');
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(s, "normal_geom");
+    s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+  await wait(80);
+  assert((await status()).includes("Normal Geom"), "o menu não trocou o canal");
+  await settle();
+  await shot("3d-menu-mais");
+  await app.key("1");
+});
 for (const mode of ["Unlit", "Clay", "Full PBR", "Wire", "X-Ray"]) {
   await test(`modo ${mode}`, async () => {
-    await button(mode);
+    const key = { "Full PBR": "1", Unlit: "2", Clay: "3" }[mode];
+    if (key) await app.key(key); // em janela estreita não há botão
+    else await button(mode);
     await settle();
     await shot(`3d-${mode.toLowerCase().replace(" ", "-")}`);
   });

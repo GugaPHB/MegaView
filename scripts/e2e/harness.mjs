@@ -19,7 +19,7 @@ export function assert(cond, msg) {
   if (!cond) throw new Error(msg);
 }
 
-export async function launch(exe, args = []) {
+export async function launch(exe, args = [], { width = 1280, height = 768 } = {}) {
   // Cópia em arquivo: se um teste for interrompido, o próximo ainda devolve a janela do usuário.
   fs.mkdirSync(path.dirname(windowState), { recursive: true });
   if (!fs.existsSync(windowBackup) && fs.existsSync(windowState)) {
@@ -27,7 +27,7 @@ export async function launch(exe, args = []) {
   }
   fs.writeFileSync(
     windowState,
-    JSON.stringify({ x: 80, y: 60, width: 1280, height: 768, maximized: false, fullscreen: false })
+    JSON.stringify({ x: 80, y: 60, width, height, maximized: false, fullscreen: false })
   );
   const t0 = performance.now();
   const proc = spawn(exe, args, {

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { SHADOW_GLSL, shadowUniforms } from "./shadowShader";
 
 export interface SwizzleUniforms {
   uMvAoCh: { value: number };
@@ -40,44 +41,54 @@ export function getMegaViewShaderState(material: THREE.Material): MegaViewShader
   return material.userData.mvShader as MegaViewShaderState;
 }
 
-/** Compartilhado por todos os materiais PBR; quem define o valor é o LightingRig. */
-export const lightUniforms = { uMvEnvDiffuse: { value: 1 } };
+/** Luz que o LightingRig controla e todos os materiais PBR usam. */
+export const lightUniforms = {
+  uMvEnvDiffuse: { value: 1 },
+  uMvSkyColor: { value: new THREE.Color(0) },
+};
 
-// A 2ª luz direcional com sombra é o céu (LightingRig.skyLight): conta como luz ambiente difusa,
-// recebe o AO da textura e não gera brilho próprio, porque o reflexo do céu já vem do ambiente.
-// Onde ela é bloqueada, o reflexo do ambiente também escurece (oclusão dos metais).
 const DIR_LOOP = THREE.ShaderChunk.lights_fragment_begin.indexOf("getDirectionalLightInfo(");
-const LIGHTS_WITH_SKY =
+const LIGHTS =
   THREE.ShaderChunk.lights_fragment_begin.slice(0, DIR_LOOP) +
-  THREE.ShaderChunk.lights_fragment_begin.slice(DIR_LOOP).replace(
-    /RE_Direct\( directLight,.*\);/,
-    (call) => `#if UNROLLED_LOOP_INDEX == 1
-		mvDiffuse = reflectedLight.directDiffuse;
-		mvSpecular = reflectedLight.directSpecular;
-		${call}
-		reflectedLight.indirectDiffuse += reflectedLight.directDiffuse - mvDiffuse;
-		reflectedLight.directDiffuse = mvDiffuse;
-		reflectedLight.directSpecular = mvSpecular;
-		if ( directionalLight.color.g > 0.0 && dot( geometryNormal, directLight.direction ) > 0.0 )
-			mvSkyVisible = directLight.color.g / directionalLight.color.g;
-		#else
-		${call}
-		#endif`
-  );
+  THREE.ShaderChunk.lights_fragment_begin
+    .slice(DIR_LOOP)
+    .replace("RE_Direct( directLight", "directLight.color *= mvSun;\n\t\tRE_Direct( directLight");
 
-function installSkyLight(shader: { uniforms: Record<string, unknown>; fragmentShader: string }) {
-  Object.assign(shader.uniforms, lightUniforms);
+/** Sol e céu com as sombras do ShadowAtlas; onde o céu é bloqueado, o reflexo do ambiente também escurece. */
+function installLighting(
+  shader: { uniforms: Record<string, unknown>; fragmentShader: string },
+  receivesShadow: boolean
+) {
+  Object.assign(shader.uniforms, lightUniforms, shadowUniforms);
   shader.fragmentShader = shader.fragmentShader
-    .replace("void main() {", "uniform float uMvEnvDiffuse;\nvoid main() {")
-    .replace("#include <lights_fragment_begin>", `vec3 mvDiffuse;\nvec3 mvSpecular;\nfloat mvSkyVisible = 1.0;\n${LIGHTS_WITH_SKY}`)
+    .replace(
+      "void main() {",
+      `uniform float uMvEnvDiffuse;\nuniform vec3 uMvSkyColor;\n${SHADOW_GLSL}\nvoid main() {`
+    )
+    .replace(
+      "#include <lights_fragment_begin>",
+      `mat3 mvToWorld = transpose(mat3(viewMatrix));
+vec3 mvWorld = cameraPosition - mvToWorld * vViewPosition;
+vec3 mvSurface = normalize(mvToWorld * nonPerturbedNormal);
+vec3 mvNormal = normalize(mvToWorld * normal);
+${
+  receivesShadow
+    ? "float mvSun = mvSunVisible(mvWorld, mvSurface);\nvec2 mvSkyLight = mvSky(mvWorld, mvSurface, mvNormal);"
+    : "float mvSun = 1.0;\nvec2 mvSkyLight = vec2(0.5 + 0.5 * mvNormal.y, 1.0);"
+}
+${LIGHTS}
+#if defined( RE_IndirectDiffuse )
+  irradiance += uMvSkyColor * mvSkyLight.x;
+#endif`
+    )
     .replace(
       "#include <lights_fragment_maps>",
       `#include <lights_fragment_maps>
 #if defined( RE_IndirectDiffuse ) && defined( USE_ENVMAP )
-  iblIrradiance *= uMvEnvDiffuse * mvSkyVisible;
+  iblIrradiance *= uMvEnvDiffuse * mvSkyLight.y;
 #endif
 #if defined( RE_IndirectSpecular ) && defined( USE_ENVMAP )
-  radiance *= mix( 1.0, mvSkyVisible, 0.8 );
+  radiance *= mix( 1.0, mvSkyLight.y, 0.8 );
 #endif`
     );
 }
@@ -89,7 +100,10 @@ export function installMegaViewShader(material: THREE.Material) {
   material.onBeforeCompile = (shader) => {
     const state = getMegaViewShaderState(material);
 
-    if ((material as THREE.MeshStandardMaterial).isMeshStandardMaterial) installSkyLight(shader);
+    if ((material as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
+      // No X-Ray a luz atravessa o modelo.
+      installLighting(shader, !state.xray);
+    }
 
     // 1. PBR Swizzle (ORM / ARM / RMA / MRAO / Unity Mask / Separate R/G/B)
     if (state.swizzle) {

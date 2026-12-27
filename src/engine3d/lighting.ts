@@ -3,12 +3,13 @@ import type { LightingPresetId } from "../types/megaview";
 import { createEnvironmentScene } from "./environments";
 import { releaseSubtree } from "./release";
 import { lightUniforms } from "./shaderHooks";
-import { MODEL_LAYER } from "./xray";
+import { ShadowAtlas } from "./shadowAtlas";
+import { MODEL_LAYER, SHADOW_GLSL, shadowUniforms } from "./shadowShader";
 
 interface PresetLook {
   /** Multiplica o ambiente (reflexos e parte da luz difusa). */
   env: number;
-  /** Luz difusa do céu, a parte que o refinamento parado sombreia de verdade. */
+  /** Luz difusa do céu, sombreada direção por direção (ShadowAtlas). */
   sky: number;
   skyColor: number;
   groundColor: number;
@@ -23,64 +24,56 @@ const LOOKS: Record<LightingPresetId, PresetLook> = {
 };
 
 const SUN_DISTANCE = 7;
-/** Raio aparente do sol, em radianos: define a maciez da borda da sombra. */
-const SUN_SOFTNESS = 0.035;
 /** Fração da luz difusa que continua vindo do mapa de ambiente; o resto vem do céu. */
 const ENV_DIFFUSE = 0.25;
 
-function makeShadowLight(mapSize: number): THREE.DirectionalLight {
-  const light = new THREE.DirectionalLight(0xffffff, 0);
-  light.castShadow = true;
-  light.shadow.mapSize.set(mapSize, mapSize);
-  light.shadow.camera.near = 0.2;
-  light.shadow.camera.far = 25;
-  light.shadow.bias = -0.0004;
-  light.shadow.normalBias = 0.015;
-  return light;
+/** Chão invisível que só mostra a sombra. */
+function makeShadowFloor(): THREE.Mesh {
+  const material = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: shadowUniforms,
+    vertexShader: `varying vec3 vWorld;
+void main() {
+  vec4 world = modelMatrix * vec4(position, 1.0);
+  vWorld = world.xyz;
+  gl_Position = projectionMatrix * viewMatrix * world;
+}`,
+    fragmentShader: `varying vec3 vWorld;
+${SHADOW_GLSL}
+void main() {
+  vec3 up = vec3(0.0, 1.0, 0.0);
+  float light = mvSunVisible(vWorld, up) * 0.6 + min(mvSky(vWorld, up, up).x, 1.0) * 0.4;
+  gl_FragColor = vec4(0.0, 0.0, 0.0, 0.6 * (1.0 - light));
+}`,
+  });
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(16, 16), material);
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.y = 0.001;
+  return floor;
 }
 
 export class LightingRig {
-  private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
   private pmrem: THREE.PMREMGenerator;
   private envCache = new Map<LightingPresetId, THREE.Texture>();
   private look = LOOKS.neutral;
-  private sunDirection = new THREE.Vector3(0, 1, 0);
-  private skyIntensity = 0;
+  private sunDirection = new THREE.Vector3();
+  private shadows: ShadowAtlas;
 
-  public sunLight = makeShadowLight(2048);
-  /** Só acende durante o refinamento: uma direção do céu por amostra. Vem depois do sol (ver shaderHooks). */
-  private skyLight = makeShadowLight(1024);
-  private hemiLight = new THREE.HemisphereLight();
-  public shadowFloor: THREE.Mesh;
+  public sunLight = new THREE.DirectionalLight();
+  /** Só a luz refletida pelo chão; a do céu é calculada no material, com sombra. */
+  private groundLight = new THREE.HemisphereLight(0x000000);
+  public shadowFloor = makeShadowFloor();
 
   constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
-    this.renderer = renderer;
     this.scene = scene;
     this.pmrem = new THREE.PMREMGenerator(renderer);
+    this.shadows = new ShadowAtlas(renderer, scene);
     lightUniforms.uMvEnvDiffuse.value = ENV_DIFFUSE;
-
-    this.skyLight.shadow.intensity = 0;
-    this.skyLight.shadow.autoUpdate = false;
-    this.fitShadows(new THREE.Vector3(), 3.2);
-
-    this.shadowFloor = new THREE.Mesh(
-      new THREE.PlaneGeometry(16, 16),
-      new THREE.ShadowMaterial({ opacity: 0.38 })
-    );
-    this.shadowFloor.rotation.x = -Math.PI / 2;
-    this.shadowFloor.position.y = 0.001;
-    this.shadowFloor.receiveShadow = true;
-
-    for (const light of [this.sunLight, this.skyLight, this.hemiLight]) light.layers.enable(MODEL_LAYER);
-    scene.add(
-      this.sunLight,
-      this.sunLight.target,
-      this.skyLight,
-      this.skyLight.target,
-      this.hemiLight,
-      this.shadowFloor
-    );
+    this.sunLight.layers.enable(MODEL_LAYER);
+    this.groundLight.layers.enable(MODEL_LAYER);
+    scene.add(this.sunLight, this.groundLight, this.shadowFloor);
   }
 
   public applyPreset(preset: LightingPresetId) {
@@ -95,81 +88,46 @@ export class LightingRig {
 
     this.look = LOOKS[preset];
     this.sunLight.color.setHex(this.look.sunColor);
-    this.skyLight.color.setHex(this.look.skyColor);
-    this.hemiLight.color.setHex(this.look.skyColor);
-    this.hemiLight.groundColor.setHex(this.look.groundColor);
+    this.groundLight.groundColor.setHex(this.look.groundColor);
   }
 
   public updateSun(azimuthDeg: number, elevationDeg: number, intensity: number) {
     const az = THREE.MathUtils.degToRad(azimuthDeg);
     const el = THREE.MathUtils.degToRad(Math.max(2, Math.min(89, elevationDeg)));
-    this.sunDirection.set(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az));
-    this.aim(this.sunLight, this.sunDirection);
+    const direction = new THREE.Vector3(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az));
     this.sunLight.intensity = intensity;
+    if (direction.equals(this.sunDirection)) return;
+    this.sunDirection.copy(direction);
+    this.sunLight.position.copy(direction).multiplyScalar(SUN_DISTANCE);
+    this.shadows.setSun(direction);
   }
 
   public updateEnvironment(envIntensity: number, envRotationDeg: number) {
     this.scene.environmentIntensity = envIntensity * this.look.env;
     this.scene.environmentRotation.y = THREE.MathUtils.degToRad(envRotationDeg);
-    this.skyIntensity = envIntensity * this.look.sky;
-    this.hemiLight.intensity = this.skyIntensity;
+    const sky = envIntensity * this.look.sky;
+    lightUniforms.uMvSkyColor.value.setHex(this.look.skyColor).multiplyScalar(sky);
+    this.groundLight.intensity = sky;
   }
 
-  /** Ajusta as sombras ao tamanho do modelo: mais pontos do mapa em cima dele, borda mais nítida. */
+  /** Região das sombras: justa no modelo. */
   public fitShadows(center: THREE.Vector3, radius: number) {
-    for (const light of [this.sunLight, this.skyLight]) {
-      light.target.position.copy(center);
-      const cam = light.shadow.camera;
-      cam.left = cam.bottom = -radius;
-      cam.right = cam.top = radius;
-      cam.updateProjectionMatrix();
-    }
-    this.aim(this.sunLight, this.sunDirection);
+    this.shadows.fit(center, radius);
   }
 
   public setShadows(enabled: boolean) {
-    this.renderer.shadowMap.enabled = enabled;
-    this.sunLight.castShadow = enabled;
-    this.skyLight.castShadow = enabled;
+    if (enabled && !shadowUniforms.uMvShadowOn.value) this.shadows.invalidate();
+    shadowUniforms.uMvShadowOn.value = enabled;
     this.shadowFloor.visible = enabled;
   }
 
-  /** Uma amostra do refinamento: troca a luz uniforme do céu por uma direção com sombra e move o sol dentro do disco. */
-  public beginSample(sky: THREE.Vector3, sunU: number, sunV: number, litBySky: boolean) {
-    this.aim(this.skyLight, sky);
-    if (litBySky) {
-      // A média de N·L no hemisfério é 1/2: o dobro mantém o mesmo brilho da luz uniforme.
-      this.skyLight.intensity = this.skyIntensity * 2;
-      this.hemiLight.color.setHex(0x000000);
-    }
-    this.skyLight.shadow.intensity = 1;
-    this.skyLight.shadow.needsUpdate = true;
-
-    const r = Math.sqrt(sunU) * SUN_SOFTNESS;
-    const a = sunV * Math.PI * 2;
-    const side = new THREE.Vector3(this.sunDirection.z, 0, -this.sunDirection.x).normalize();
-    const up = new THREE.Vector3().crossVectors(this.sunDirection, side);
-    const dir = this.sunDirection
-      .clone()
-      .addScaledVector(side, Math.cos(a) * r)
-      .addScaledVector(up, Math.sin(a) * r)
-      .normalize();
-    this.aim(this.sunLight, dir);
-    this.renderer.shadowMap.needsUpdate = true;
+  /** O modelo mudou (pose, visibilidade, recorte): as sombras serão refeitas no próximo desenho. */
+  public invalidateShadows() {
+    this.shadows.invalidate();
   }
 
-  /** Volta à luz usada enquanto a câmera se move. */
-  public endSamples() {
-    this.skyLight.intensity = 0;
-    this.skyLight.shadow.intensity = 0;
-    this.skyLight.shadow.needsUpdate = false;
-    this.hemiLight.color.setHex(this.look.skyColor);
-    this.aim(this.sunLight, this.sunDirection);
-    this.renderer.shadowMap.needsUpdate = true;
-  }
-
-  private aim(light: THREE.DirectionalLight, direction: THREE.Vector3) {
-    light.position.copy(light.target.position).addScaledVector(direction, SUN_DISTANCE);
+  public updateShadows(animating: boolean) {
+    this.shadows.update(animating);
   }
 
   public protectedTextures(): Set<THREE.Texture> {
@@ -180,8 +138,7 @@ export class LightingRig {
     for (const tex of this.envCache.values()) tex.dispose();
     this.envCache.clear();
     this.pmrem.dispose();
-    this.sunLight.dispose();
-    this.skyLight.dispose();
+    this.shadows.dispose();
     this.shadowFloor.geometry.dispose();
     (this.shadowFloor.material as THREE.Material).dispose();
   }

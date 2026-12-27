@@ -1,8 +1,7 @@
 import * as THREE from "three";
 import { getMegaViewShaderState, installMegaViewShader, type XrayUniforms } from "./shaderHooks";
+import { MODEL_LAYER } from "./shadowShader";
 
-/** Modelo e luzes também ficam nesta camada, para redesenhar só o modelo. */
-export const MODEL_LAYER = 1;
 /** Quanto do interior aparece em relação à superfície da frente. */
 const INNER_SHARE = 0.45;
 

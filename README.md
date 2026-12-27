@@ -87,7 +87,7 @@ Grab pre-built installers from [**GitHub Releases**](https://github.com/GugaPHB/
 - **Auto Texture Discovery & Manual Slot Assignment**: Scans model folders, nested subfolders (`Textures/`, `*.fbm/`), and parent sibling folders (`../Textures/`, `../Maps/`, `../Materials/`). Click any material slot directly to assign, replace, clear, or send a map straight into **2D** inspection.
 - **True Native Wireframe Topology (Static & Rigged Meshes)**: On `.obj` and `.fbx` meshes, native quads and n-gons render cleanly without artificial triangulation diagonals in both the **3D viewport** and the **UV map**. Wireframe overlays directly on top of full PBR textures — including rigged `SkinnedMesh` characters — while keeping `Wireframe Only` optional.
 - **Skeleton / Rig Viewer & Animation Player**: Auto-detects bones and animation clips on `.glb`/`.gltf`/`.fbx`/`.dae` assets. Toggle rig visibility (**Hidden** / **Show Rig** / **Isolate Rig**), reset to **Bind Pose (T-Pose)**, switch between multiple animation clips, **Play / Pause**, scrub the timeline, adjust playback speed (`0.25×`–`2×`), and toggle loop while keeping **0% GPU idle** when paused.
-- **Shading & Lighting Controls**: `Full PBR`, `Unlit`, `Clay`, translucent textured `X-Ray`, `Wireframe` overlay or `Wireframe Only`, `Quick Channels` thumbnails, customizable environment presets (`Neutral` by default, `Studio`, `Outdoor`, `Rim`), still-camera refinement (real occlusion, soft shadows, extra anti-aliasing) and interactive Sun azimuth/elevation sliders.
+- **Shading & Lighting Controls**: `Full PBR`, `Unlit`, `Clay`, translucent textured `X-Ray`, `Wireframe` overlay or `Wireframe Only`, isolated channels in the top bar (`Normal`, `Roughness`, `Metalness`, `AO`, `UV Checker`, `Emissive`, `Opacity`; keys `1`–`8`), customizable environment presets (`Neutral` by default, `Studio`, `Outdoor`, `Rim`), soft sun shadows and real sky occlusion, extra anti-aliasing when the camera stops and interactive Sun azimuth/elevation sliders.
 - **Hardware-Accelerated Split `3D | UV` View**: WebGL2 UV renderer supporting `UV0`/`UV1`, background **PBR Map Switcher** (`Albedo`, `Normal`, `ORM / Packed`, individual channels, `Roughness`, `Metalness`, `AO`, `Checker`, `Grid`), and synchronized island selection highlighted in yellow with a crisp **white outer boundary contour** where the UV island ends.
 
 ### Video — Player & Subtitles (Windows)
@@ -122,6 +122,7 @@ Grab pre-built installers from [**GitHub Releases**](https://github.com/GugaPHB/
 | **2D** | `Ctrl+S` · `Ctrl+Shift+S` | Save · Save As |
 | **2D** | `Ctrl+Z` / `Ctrl+Y` · `Ctrl+C` | Undo / Redo · Copy PNG to clipboard |
 | **2D / 3D** | `F` or Double Click | Fit image / Frame 3D model |
+| **3D** | `1` to `8` · `W` / `X` | Full PBR or isolated channel · Wireframe / X-Ray |
 | **3D** | `Space` · `B` / `Shift+B` | Play/Pause animation · Show/Hide or Isolate Rig |
 | **3D** | Left / Right Drag / Wheel | Orbit / Pan / Zoom |
 | **Video** | `Space` · `F` or Double Click · `?` | Play/Pause · Fullscreen · Shortcut guide |

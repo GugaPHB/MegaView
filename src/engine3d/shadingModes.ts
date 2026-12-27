@@ -10,8 +10,9 @@ import type {
 import { ensureMaterialPackingMeta, type MaterialPackingMeta } from "./pbrPacking";
 import { releaseMaterials } from "./release";
 import { getMegaViewShaderState, installMegaViewShader, type WireUniforms, type XrayUniforms } from "./shaderHooks";
+import { MODEL_LAYER } from "./shadowShader";
 import { attachWireToMaterial, prepareBarycentricGeometry } from "./wireframe";
-import { clonePbrMaterial, makeTranslucent, MODEL_LAYER, renderTranslucent } from "./xray";
+import { clonePbrMaterial, makeTranslucent, renderTranslucent } from "./xray";
 
 let sharedUvChecker: THREE.CanvasTexture | null = null;
 
@@ -320,8 +321,6 @@ export class ShadingController {
 
     this.translucent.clear();
     for (const [mesh, origEntry] of this.originalByMesh.entries()) {
-      // A luz atravessa o que é translúcido.
-      mesh.receiveShadow = !this.xray;
       const resolveOne = (orig: THREE.Material): THREE.Material => {
         if (!orig) return orig;
         if (this.hiddenMaterials.has(orig.uuid)) {

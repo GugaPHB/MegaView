@@ -19,7 +19,6 @@ import type {
 import { LightingRig } from "./lighting";
 import { StillRefiner } from "./refiner";
 import type { XrayUniforms } from "./shaderHooks";
-import { applyViewerToneMapping } from "./toneMapping";
 import { loadModelFromFile } from "./loaders";
 import {
   ensureAoUv,
@@ -42,12 +41,6 @@ import { extractTextureAsDecoded2D, ShadingController } from "./shadingModes";
 import { SkeletonVisualizer } from "./skeletonRig";
 import { extractUvSceneData, type UvSceneData } from "./uvExtractor";
 import { createWireUniforms } from "./wireframe";
-
-export interface ChannelStripThumb {
-  mode: ShadingMode;
-  label: string;
-  dataUrl: string;
-}
 
 export interface UvBackgroundMapOption {
   id: string;
@@ -124,10 +117,8 @@ export class Viewer3D {
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    applyViewerToneMapping(this.renderer);
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.renderer.shadowMap.autoUpdate = false;
+    // Khronos Neutral: mantém matiz e saturação da textura.
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
 
     // Vale para toda textura criada daqui em diante: nitidez em superfícies vistas de lado.
     THREE.Texture.DEFAULT_ANISOTROPY = this.renderer.capabilities.getMaxAnisotropy();
@@ -152,9 +143,7 @@ export class Viewer3D {
     this.refiner = new StillRefiner(
       this.renderer,
       this.camera,
-      this.lighting,
-      () => this.shading.render(this.renderer, this.scene, this.camera),
-      () => this.shading.isTranslucent
+      () => this.shading.render(this.renderer, this.scene, this.camera)
     );
 
     this.gridHelper = new THREE.GridHelper(10, 20, 0x2a3140, 0x1d212b);
@@ -184,7 +173,7 @@ export class Viewer3D {
           this.skeletonRig.update();
         }
         if (this.showShadows) {
-          this.renderer.shadowMap.needsUpdate = true;
+          this.markShadowDirty();
         }
         this.needsRender = true;
 
@@ -198,6 +187,7 @@ export class Viewer3D {
       if (moved || this.needsRender) {
         this.needsRender = false;
         if (this.canvas.clientWidth >= 2 && this.canvas.clientHeight >= 2) {
+          this.lighting.updateShadows(this.animPlaying);
           this.shading.render(this.renderer, this.scene, this.camera);
           this.refiner.reset(now);
         }
@@ -213,7 +203,7 @@ export class Viewer3D {
   }
 
   public markShadowDirty() {
-    this.renderer.shadowMap.needsUpdate = true;
+    this.lighting.invalidateShadows();
   }
 
   public resize() {
@@ -696,7 +686,6 @@ export class Viewer3D {
     this.showShadows = showShadows;
     this.lighting.setShadows(showShadows);
     this.gridHelper.visible = showGrid;
-    this.markShadowDirty();
     this.invalidate();
   }
 
@@ -921,187 +910,6 @@ export class Viewer3D {
     }
 
     this.invalidate();
-  }
-
-  public renderChannelStripThumbnails(
-    currentMode: ShadingMode,
-    currentXray: boolean
-  ): ChannelStripThumb[] {
-    if (!this.modelGroup.children.length) return [];
-
-    const modes: Array<{ mode: ShadingMode; label: string }> = [
-      { mode: "full_pbr", label: "Full PBR" },
-      { mode: "unlit", label: "Unlit" },
-      { mode: "clay", label: "Clay" },
-      { mode: "normal", label: "Normal" },
-      { mode: "roughness", label: "Roughness" },
-      { mode: "metalness", label: "Metalness" },
-      { mode: "ao", label: "AO" },
-      { mode: "uv_checker", label: "UV Checker" },
-    ];
-
-    const size = 96;
-    const rt = new THREE.WebGLRenderTarget(size, size, {
-      format: THREE.RGBAFormat,
-      type: THREE.UnsignedByteType,
-    });
-    const prevTarget = this.renderer.getRenderTarget();
-    const prevSize = new THREE.Vector2();
-    this.renderer.getSize(prevSize);
-    const prevGrid = this.gridHelper.visible;
-    const prevShadow = this.lighting.shadowFloor.visible;
-    const prevBg = this.scene.background;
-    const prevRigVis = this.skeletonRig?.group.visible ?? false;
-
-    this.gridHelper.visible = false;
-    this.lighting.shadowFloor.visible = false;
-    if (this.skeletonRig) this.skeletonRig.group.visible = false;
-    if (this.skeletonMode === "only") this.setModelMeshesVisible(true);
-    this.scene.background = new THREE.Color(0x14171d);
-
-    const prevAspect = this.camera.aspect;
-    this.camera.aspect = 1;
-    this.camera.updateProjectionMatrix();
-
-    const buf = new Uint8Array(size * size * 4);
-    const outCanvas = document.createElement("canvas");
-    outCanvas.width = size;
-    outCanvas.height = size;
-    const outCtx = outCanvas.getContext("2d")!;
-    const imgData = outCtx.createImageData(size, size);
-
-    const results: ChannelStripThumb[] = [];
-    this.renderer.setRenderTarget(rt);
-
-    for (const item of modes) {
-      this.shading.setMode(item.mode, false);
-      this.renderer.clear();
-      this.renderer.render(this.scene, this.camera);
-      this.renderer.readRenderTargetPixels(rt, 0, 0, size, size, buf);
-
-      // Flip Y when copying WebGL readback to 2D canvas
-      for (let y = 0; y < size; y++) {
-        const srcRow = (size - 1 - y) * size * 4;
-        const dstRow = y * size * 4;
-        imgData.data.set(buf.subarray(srcRow, srcRow + size * 4), dstRow);
-      }
-      outCtx.putImageData(imgData, 0, 0);
-      results.push({
-        mode: item.mode,
-        label: item.label,
-        dataUrl: outCanvas.toDataURL("image/png"),
-      });
-    }
-
-    this.shading.setMode(currentMode, currentXray);
-    this.renderer.setRenderTarget(prevTarget);
-    this.camera.aspect = prevAspect;
-    this.camera.updateProjectionMatrix();
-    this.gridHelper.visible = prevGrid;
-    this.lighting.shadowFloor.visible = prevShadow;
-    if (this.skeletonRig) this.skeletonRig.group.visible = prevRigVis;
-    this.setModelMeshesVisible(this.skeletonMode !== "only");
-    this.scene.background = prevBg;
-    rt.dispose();
-    this.invalidate();
-
-    return results;
-  }
-
-  public async renderChannelStripThumbnailsAsync(
-    getRestoreState: () => { mode: ShadingMode; xray: boolean },
-    onProgress: (thumbs: ChannelStripThumb[]) => void,
-    isCancelled: () => boolean
-  ): Promise<void> {
-    if (!this.modelGroup.children.length) return;
-
-    const modes: Array<{ mode: ShadingMode; label: string }> = [
-      { mode: "full_pbr", label: "Full PBR" },
-      { mode: "unlit", label: "Unlit" },
-      { mode: "clay", label: "Clay" },
-      { mode: "normal", label: "Normal" },
-      { mode: "roughness", label: "Roughness" },
-      { mode: "metalness", label: "Metalness" },
-      { mode: "ao", label: "AO" },
-      { mode: "uv_checker", label: "UV Checker" },
-    ];
-
-    const size = 96;
-    const rt = new THREE.WebGLRenderTarget(size, size, {
-      format: THREE.RGBAFormat,
-      type: THREE.UnsignedByteType,
-    });
-    const buf = new Uint8Array(size * size * 4);
-    const outCanvas = document.createElement("canvas");
-    outCanvas.width = size;
-    outCanvas.height = size;
-    const outCtx = outCanvas.getContext("2d")!;
-    const imgData = outCtx.createImageData(size, size);
-    const results: ChannelStripThumb[] = [];
-
-    try {
-      for (let i = 0; i < modes.length; i += 2) {
-        if (this.disposed || isCancelled()) break;
-
-        const prevTarget = this.renderer.getRenderTarget();
-        const prevGrid = this.gridHelper.visible;
-        const prevShadow = this.lighting.shadowFloor.visible;
-        const prevBg = this.scene.background;
-        const prevAspect = this.camera.aspect;
-        const prevRigVis = this.skeletonRig?.group.visible ?? false;
-
-        this.gridHelper.visible = false;
-        this.lighting.shadowFloor.visible = false;
-        if (this.skeletonRig) this.skeletonRig.group.visible = false;
-        if (this.skeletonMode === "only") this.setModelMeshesVisible(true);
-        this.scene.background = new THREE.Color(0x14171d);
-        this.camera.aspect = 1;
-        this.camera.updateProjectionMatrix();
-        this.renderer.setRenderTarget(rt);
-
-        for (let k = i; k < Math.min(modes.length, i + 2); k++) {
-          const item = modes[k];
-          this.shading.setMode(item.mode, false);
-          this.renderer.clear();
-          this.renderer.render(this.scene, this.camera);
-          this.renderer.readRenderTargetPixels(rt, 0, 0, size, size, buf);
-
-          for (let y = 0; y < size; y++) {
-            const srcRow = (size - 1 - y) * size * 4;
-            const dstRow = y * size * 4;
-            imgData.data.set(buf.subarray(srcRow, srcRow + size * 4), dstRow);
-          }
-          outCtx.putImageData(imgData, 0, 0);
-          results.push({
-            mode: item.mode,
-            label: item.label,
-            dataUrl: outCanvas.toDataURL("image/png"),
-          });
-        }
-
-        const restore = getRestoreState();
-        this.shading.setMode(restore.mode, restore.xray);
-        this.renderer.setRenderTarget(prevTarget);
-        this.camera.aspect = prevAspect;
-        this.camera.updateProjectionMatrix();
-        this.gridHelper.visible = prevGrid;
-        this.lighting.shadowFloor.visible = prevShadow;
-        if (this.skeletonRig) this.skeletonRig.group.visible = prevRigVis;
-        this.setModelMeshesVisible(this.skeletonMode !== "only");
-        this.scene.background = prevBg;
-        this.invalidate();
-
-        if (!isCancelled()) {
-          onProgress([...results]);
-        }
-
-        if (i + 2 < modes.length) {
-          await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-        }
-      }
-    } finally {
-      rt.dispose();
-    }
   }
 
   private clearCurrentModel() {

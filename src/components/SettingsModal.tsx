@@ -215,8 +215,8 @@ export const SettingsModal: React.FC = () => {
                 <kbd className="font-mono text-gray-400">Shift + Botão Dir.</kbd>
               </div>
               <div className="flex justify-between">
-                <span>3D: Faixa de Canais Rápidos</span>
-                <kbd className="font-mono text-gray-400">C</kbd>
+                <span>3D: Material / Canais</span>
+                <kbd className="font-mono text-gray-400">1 a 8</kbd>
               </div>
               {VIEWERS.some((v) => v.kind === "video") && (
                 <div className="flex justify-between">
