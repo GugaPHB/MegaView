@@ -1,0 +1,9 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "resources": {
+      "vendor/mpv/libmpv-2.dll": "libmpv-2.dll",
+      "vendor/mpv/LICENSE-libmpv.txt": "LICENSE-libmpv.txt"
+    }
+  }
+}

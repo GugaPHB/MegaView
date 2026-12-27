@@ -3,19 +3,15 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { AlertCircle, Loader2, X } from "lucide-react";
-import { isTauriRuntime, openFileWithDialog, takeLaunchContext } from "./lib/protocol";
+import { openFileWithDialog } from "./lib/openDialog";
+import { isTauriRuntime, takeLaunchContext } from "./lib/protocol";
+import { viewerFor, viewerForPath } from "./lib/viewerRegistry";
 import { isCloseGuardBypassed } from "./lib/windowClose";
 import { useAppStore } from "./store/useAppStore";
 import type { LaunchBootPayload } from "./types/megaview";
 import { TopBar } from "./components/TopBar";
 import { WelcomeScreen } from "./components/WelcomeScreen";
 
-const LazyView2D = lazy(() =>
-  import("./components/View2D/View2D").then((m) => ({ default: m.View2D }))
-);
-const LazyView3D = lazy(() =>
-  import("./components/View3D/View3D").then((m) => ({ default: m.View3D }))
-);
 const LazySettingsModal = lazy(() =>
   import("./components/SettingsModal").then((m) => ({ default: m.SettingsModal }))
 );
@@ -63,6 +59,7 @@ export function App() {
   const viewportReady = useAppStore((s) => s.viewportReady);
   const error = useAppStore((s) => s.error);
   const settingsOpen = useAppStore((s) => s.settingsOpen);
+  const fullscreen = useAppStore((s) => s.fullscreen);
   const pendingUnsavedAction = useAppStore((s) => s.pendingUnsavedAction);
   const openFilePath = useAppStore((s) => s.openFilePath);
   const openPreloadedContext = useAppStore((s) => s.openPreloadedContext);
@@ -109,8 +106,11 @@ export function App() {
         setDraggingOver(false);
       } else if (event.payload.type === "drop") {
         setDraggingOver(false);
-        const first = event.payload.paths?.[0];
-        if (first) void openFilePath(first);
+        const paths = event.payload.paths ?? [];
+        const { viewMode: mode, openFilePath: open } = useAppStore.getState();
+        if (viewerFor(mode)?.acceptDrop?.(paths)) return;
+        const first = paths.find((p) => viewerForPath(p)) ?? paths[0];
+        if (first) void open(first);
       }
     });
 
@@ -158,6 +158,7 @@ export function App() {
       ) {
         return;
       }
+      if (viewerFor(useAppStore.getState().viewMode)?.ownsArrowKeys) return;
       if (e.key === "ArrowLeft") {
         void navigateSibling(-1);
       } else if (e.key === "ArrowRight") {
@@ -168,30 +169,24 @@ export function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [navigateSibling, openFilePath, setError]);
 
+  const viewer = viewerFor(viewMode);
   const showFullLoading = viewMode === "boot" || (loading && !viewportReady);
 
   return (
-    <div className="h-screen w-screen flex flex-col bg-[#121418] text-[#E5E7EB] overflow-hidden relative">
-      <TopBar />
+    <div
+      className={`h-screen w-screen flex flex-col text-[#E5E7EB] overflow-hidden relative ${
+        viewer?.transparent ? "" : "bg-[#121418]"
+      }`}
+    >
+      {!fullscreen && <TopBar />}
 
       <main className="relative flex-1 min-h-0 flex flex-col">
         {viewMode === "welcome" && <WelcomeScreen />}
-        {viewMode === "2d" && (
+        {viewer && (
           <Suspense
-            fallback={
-              <FullViewportLoading message={loadingMessage || "Carregando visualizador 2D..."} />
-            }
+            fallback={<FullViewportLoading message={loadingMessage || viewer.loadingMessage} />}
           >
-            <LazyView2D />
-          </Suspense>
-        )}
-        {viewMode === "3d" && (
-          <Suspense
-            fallback={
-              <FullViewportLoading message={loadingMessage || "Carregando visualizador 3D..."} />
-            }
-          >
-            <LazyView3D />
+            <viewer.Component />
           </Suspense>
         )}
 
@@ -215,7 +210,7 @@ export function App() {
       {draggingOver && (
         <div className="pointer-events-none fixed inset-0 z-50 bg-[#0B0E14]/80 border-2 border-dashed border-[#38BDF8] flex items-center justify-center backdrop-blur-xs">
           <div className="px-6 py-4 rounded-2xl bg-[#1A1D24] border border-[#38BDF8]/50 text-sm font-semibold text-white shadow-2xl">
-            Solte o arquivo 2D ou 3D para abrir no MegaView
+            Solte para abrir no MegaView
           </div>
         </div>
       )}
@@ -230,7 +225,7 @@ export function App() {
 
       {/* Error Banner */}
       {error && (
-        <div className="fixed bottom-10 right-4 z-50 max-w-md flex items-start gap-2.5 px-3.5 py-2.5 rounded-xl bg-red-950/95 border border-red-500/40 text-xs text-red-100 shadow-2xl">
+        <div className="fixed bottom-24 right-4 z-50 max-w-md flex items-start gap-2.5 px-3.5 py-2.5 rounded-xl bg-red-950/95 border border-red-500/40 text-xs text-red-100 shadow-2xl">
           <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
           <span className="flex-1 break-words">{error}</span>
           <button

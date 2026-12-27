@@ -910,9 +910,9 @@ export const View3D: React.FC = () => {
                       </div>
                       <input
                         type="range"
-                        min={0.1}
+                        min={0.05}
                         max={0.95}
-                        step={0.02}
+                        step={0.01}
                         value={xrayOpacity}
                         onChange={(e) => setXrayOpacity(Number(e.target.value))}
                         className="mv-slider w-full"

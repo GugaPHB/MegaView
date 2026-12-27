@@ -25,7 +25,7 @@
 
 O **MegaView** nasceu para resolver uma necessidade prática de artistas 3D, *technical artists* e desenvolvedores de jogos: **abrir instantaneamente tanto texturas 2D quanto assets 3D em um único aplicativo leve**, sem precisar inicializar suítes pesadas (como Blender, Unreal Engine ou Substance Painter) só para conferir canais empacotados, normais, UVs ou fazer ajustes rápidos.
 
-Ao abrir qualquer imagem suportada, o MegaView entra no modo **2D RGBA & Quick Edit**; ao abrir um modelo 3D, alterna automaticamente para o visualizador **3D PBR + UV**. A posição, o tamanho e o estado maximizado/tela cheia da janela são salvos automaticamente entre sessões.
+Ao abrir qualquer imagem suportada, o MegaView entra no modo **2D RGBA & Quick Edit**; ao abrir um modelo 3D, alterna automaticamente para o visualizador **3D PBR + UV**. A posição, o tamanho e o estado maximizado da janela são salvos automaticamente entre sessões.
 
 ---
 
@@ -87,11 +87,17 @@ Baixe os instaladores prontos na página de [**Releases do GitHub**](https://git
 - **Descoberta Automática e Slot Manual**: localiza texturas na mesma pasta, subpastas (`Textures/`, `*.fbm/`) e pastas irmãs (`../Textures/`, `../Maps/`, `../Materials/`). Clique diretamente no slot para adicionar, trocar, remover ou abrir a textura na aba **2D**.
 - **Wireframe com Topologia Real e Texturas (Estático e com Rig)**: em `.obj` e `.fbx`, faces em *quads* ou *n-gons* são exibidas sem as diagonais artificiais da triangulação — tanto no viewport 3D quanto no Mapa UV. O wireframe sobrepõe diretamente as texturas PBR completas (inclusive em malhas com rig `SkinnedMesh`), mantendo `Wireframe Only` apenas como opção.
 - **Visualizador de Skeleton / Rig e Player de Animações**: detecta automaticamente ossos e clipes em arquivos `.glb`/`.gltf`/`.fbx`/`.dae`. Permite **Ocultar / Mostrar Rig / Isolar Rig**, voltar para **Bind Pose (T-Pose)**, selecionar entre múltiplas animações, **Play / Pause**, *scrubber* da linha do tempo, controle de velocidade (`0.25×`–`2×`) e loop (mantendo **0% GPU idle** quando pausado).
-- **Modos de Renderização & Inspeção**: `Full PBR`, `Unlit`, `Clay`, `X-Ray` Fresnel ajustável, `Wireframe` sobreposto ou `Wireframe Only`, `Canais Rápidos`, iluminação ambiente (`Studio`, `Neutral`, `Outdoor`, `Rim`) e controle de azimute/elevação do sol.
+- **Modos de Renderização & Inspeção**: `Full PBR`, `Unlit`, `Clay`, `X-Ray` translúcido com as texturas, `Wireframe` sobreposto ou `Wireframe Only`, `Canais Rápidos`, iluminação ambiente (`Neutral` por padrão, `Studio`, `Outdoor`, `Rim`), refinamento com a câmera parada (oclusão real, sombra suave, menos serrilhado) e controle de azimute/elevação do sol.
 - **Vista Dupla `3D | UV` em GPU**: renderização WebGL2 de alta velocidade com suporte a `UV0`/`UV1`, seletor interativo de mapas PBR no fundo da UV (`Albedo`, `Normal`, `ORM`, canais individuais `R/G/B`, `Checker`, `Grade`) e seleção sincronizada de ilhas UV com preenchimento amarelo e **borda externa branca nítida**.
 
+### Vídeo — Player & Legendas (Windows)
+- **Reprodução acelerada por GPU**: motor `libmpv` — `MKV`, `MP4`, `MOV`, HEVC 10-bit, AV1, áudio AC3/DTS, várias faixas de áudio e capítulos. O motor só é carregado ao abrir um vídeo.
+- **Legendas**: `SRT`, `ASS`/`SSA`, `VTT` — escolhidas no disco, **arrastadas para o vídeo**, detectadas na mesma pasta ou embutidas. Correção de atraso ao vivo, tamanho e altura; a legenda sobe enquanto os controles estão visíveis.
+- **Navegação precisa**: saltos de 1 / 5 / 30 s, quadro a quadro, velocidade de `0,25×` a `4×`, loop A-B, retomada de onde parou e volume até **200%** com limitador.
+- **Tela limpa**: controles e cursor somem após 2 s; `?` abre um guia compacto de atalhos. Capture qualquer quadro em PNG e abra direto no editor **2D**.
+
 ### Integração Desktop
-- **Persistência da Janela**: lembra automaticamente posição, dimensões, modo maximizado e tela cheia entre sessões.
+- **Persistência da Janela**: lembra automaticamente posição, dimensões e modo maximizado entre sessões.
 - **Instância Única via CLI e Associação no Windows**: reutiliza a janela ativa ao abrir novos arquivos e registra extensões no Windows.
 
 ---
@@ -102,6 +108,7 @@ Baixe os instaladores prontos na página de [**Releases do GitHub**](https://git
 | :--- | :--- |
 | **Imagens & Texturas 2D** | `PNG`, `JPG` / `JPEG`, `WebP`, `TGA`, `DDS`, `PSD`, `EXR`, `HDR`, `TIF` / `TIFF`, `KTX2`, `QOI`, `BMP`, `GIF`, `ICO` |
 | **Modelos 3D** | `GLB`, `GLTF` (Draco, Meshopt, KTX2, SpecGloss), `FBX` (Binário & ASCII), `OBJ` (+ `MTL` estendido com `map_ORM`/`map_Pr`/`map_Pm`), `STL`, `PLY`, `DAE`, `3DS`, `USDZ` |
+| **Vídeo (Windows)** | `MKV`, `MP4`, `M4V`, `MOV`, `AVI`, `WebM`, `TS`, `M2TS`, `WMV`, `FLV`, `MPG` / `MPEG` |
 
 ---
 
@@ -117,7 +124,12 @@ Baixe os instaladores prontos na página de [**Releases do GitHub**](https://git
 | **2D / 3D** | `F` ou Duplo Clique | Ajustar imagem / Enquadrar modelo na tela |
 | **3D** | `Space` · `B` / `Shift+B` | Play/Pause animação · Mostrar/Ocultar ou Isolar Rig |
 | **3D** | Botão Esquerdo / Direito / Scroll | Orbitar / Mover (Pan) / Zoom |
-| **Geral** | `←` / `→` | Navegar para o arquivo anterior / próximo da pasta |
+| **Vídeo** | `Espaço` · `F` ou Duplo Clique · `?` | Tocar/Pausar · Tela cheia · Guia de atalhos |
+| **Vídeo** | `←` / `→` (`Shift` / `Ctrl`) · `,` / `.` | Avançar/voltar 5 s (1 s / 30 s) · Quadro a quadro |
+| **Vídeo** | `↑` / `↓` ou Scroll · `M` · `[` / `]` | Volume (até 200%) · Silenciar · Velocidade |
+| **Vídeo** | `G` / `H` (`Shift`) · `L` · `S` | Atraso da legenda ±50 ms (±500 ms) · Loop A-B · Capturar quadro |
+| **Vídeo** | `PgUp` / `PgDn` | Vídeo anterior / próximo da pasta |
+| **2D / 3D** | `←` / `→` | Navegar para o arquivo anterior / próximo da pasta |
 
 ---
 
@@ -126,6 +138,7 @@ Baixe os instaladores prontos na página de [**Releases do GitHub**](https://git
 - **Backend & Decodificação (`src-tauri/`)**: Tauri v2 + Rust com protocolo customizado `megaview://` (`/raw` e `/decode`), decodificação de formatos avançados (`TGA`, `DDS`, `PSD`, `EXR`, `HDR`, `TIFF`), persistência do estado da janela, leitura recursiva de pastas de texturas e exportação de imagens editadas.
 - **Engine 2D (`src/engine2d/`)**: WebGL2 *shader pipeline* com leitura exata RGBA8/RGBA32F, *swizzle* de canais, *pixel grid* e canvas offscreen para edição não-destrutiva.
 - **Engine 3D (`src/engine3d/`)**: Three.js customizado com hooks GLSL em `onBeforeCompile` e visualizador UV WebGL2.
+- **Módulo de Vídeo (`src/modules/video/` + `src-tauri/src/video/`)**: ligação direta com a `libmpv`, desenhando numa janela nativa por baixo da WebView transparente. Isolado: os visualizadores se registram em `src/lib/viewerRegistry.ts`.
 
 ### Pré-requisitos para Build Local
 - **Node.js 20+** e **npm**
@@ -150,12 +163,15 @@ npm run build
 # 5. Executar testes unitários do backend Rust
 cd src-tauri && cargo test
 
-# 6. Gerar instalador nativo para o sistema atual (.exe no Windows / .deb e .AppImage no Linux)
+# 6. Testes de ponta a ponta do vídeo no app compilado (Windows; requer ffmpeg e python)
+node scripts/e2e/video.mjs src-tauri/target/release/megaview.exe <pasta-de-saida>
+
+# 7. Gerar instalador nativo para o sistema atual (.exe no Windows / .deb e .AppImage no Linux)
 npx tauri build
 ```
 
 ---
 
 <div align="center">
-  <sub>Distribuído sob licença <a href="LICENSE">MIT</a>.</sub>
+  <sub>Distribuído sob licença <a href="LICENSE">MIT</a>. A versão Windows inclui a <a href="https://mpv.io">libmpv</a> (LGPL-2.1-or-later).</sub>
 </div>

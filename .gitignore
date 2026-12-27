@@ -14,3 +14,7 @@ design/
 Thumbs.db
 *.log
 *.local
+
+# libmpv (baixada por scripts/fetch-mpv.mjs)
+src-tauri/vendor/mpv/*.dll
+src-tauri/vendor/mpv/*.7z

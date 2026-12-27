@@ -33,6 +33,7 @@ import { generateChannelThumbnails, TextureCanvas2D } from "../../engine2d/Textu
 import { copyTextToClipboard } from "../../lib/colorUtils";
 import { PACKING_PRESETS, PACKING_PRESET_LIST } from "../../lib/packingPresets";
 import { fetchDecodedImage, saveEditedImage } from "../../lib/protocol";
+import { viewerForPath } from "../../lib/viewerRegistry";
 import { useAppStore } from "../../store/useAppStore";
 import type { Bg2DMode, ChannelId, DecodedTextureData, EditTool, PixelReadout } from "../../types/megaview";
 import { ContextMenu2D } from "./ContextMenu2D";
@@ -146,8 +147,8 @@ function formatBytes(bytes: number): string {
 export const View2D: React.FC = () => {
   const activeFile = useAppStore((s) => s.activeFile);
   const embedded2DTexture = useAppStore((s) => s.embedded2DTexture);
-  const returnTo3DPath = useAppStore((s) => s.returnTo3DPath);
-  const returnTo3D = useAppStore((s) => s.returnTo3D);
+  const returnToPath = useAppStore((s) => s.returnToPath);
+  const returnToOrigin = useAppStore((s) => s.returnToOrigin);
 
   const channels = useAppStore((s) => s.channels);
   const soloChannel = useAppStore((s) => s.soloChannel);
@@ -1038,13 +1039,13 @@ export const View2D: React.FC = () => {
       {/* Main 2D workspace */}
       <div className="relative flex flex-1 min-h-0">
         {/* Floating Return to 3D Pill (when inspecting a model texture) */}
-        {returnTo3DPath && (
+        {returnToPath && (
           <button
-            onClick={() => void returnTo3D()}
+            onClick={() => void returnToOrigin()}
             className="absolute top-3 left-3 z-30 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1A1D24]/95 border border-[#38BDF8]/40 text-xs font-medium text-[#7DD3FC] hover:bg-[#222733] shadow-lg transition cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            Voltar para 3D
+            {viewerForPath(returnToPath)?.returnLabel ?? "Voltar"}
           </button>
         )}
 

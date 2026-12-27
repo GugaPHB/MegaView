@@ -17,6 +17,9 @@ import type {
   SkeletonViewMode,
 } from "../types/megaview";
 import { LightingRig } from "./lighting";
+import { StillRefiner } from "./refiner";
+import type { XrayUniforms } from "./shaderHooks";
+import { applyViewerToneMapping } from "./toneMapping";
 import { loadModelFromFile } from "./loaders";
 import {
   ensureAoUv,
@@ -39,7 +42,6 @@ import { extractTextureAsDecoded2D, ShadingController } from "./shadingModes";
 import { SkeletonVisualizer } from "./skeletonRig";
 import { extractUvSceneData, type UvSceneData } from "./uvExtractor";
 import { createWireUniforms } from "./wireframe";
-import type { XrayUniformBundle } from "./xray";
 
 export interface ChannelStripThumb {
   mode: ShadingMode;
@@ -64,16 +66,16 @@ export class Viewer3D {
   public camera: THREE.PerspectiveCamera;
   public controls: OrbitControls;
   private lighting: LightingRig;
+  private refiner: StillRefiner;
   private gridHelper: THREE.GridHelper;
   private modelGroup = new THREE.Group();
   private highlightGroup = new THREE.Group();
   private modelRadius = 1.4;
 
   private wireUniforms = createWireUniforms(false, false, 1.2, "#38BDF8");
-  private xrayBundle: XrayUniformBundle = {
-    uXrayOpacity: { value: 0.42 },
+  private xrayUniforms: XrayUniforms = {
+    uXrayOpacity: { value: 0.35 },
     uFresnelEdge: { value: 0.65 },
-    wireUniforms: this.wireUniforms,
   };
   public shading: ShadingController;
 
@@ -122,11 +124,13 @@ export class Viewer3D {
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
+    applyViewerToneMapping(this.renderer);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
+
+    // Vale para toda textura criada daqui em diante: nitidez em superfícies vistas de lado.
+    THREE.Texture.DEFAULT_ANISOTROPY = this.renderer.capabilities.getMaxAnisotropy();
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x121418);
@@ -143,10 +147,15 @@ export class Viewer3D {
       this.invalidate();
     });
 
+    // Preset e intensidades vêm do estado do app, por setLighting().
     this.lighting = new LightingRig(this.renderer, this.scene);
-    this.lighting.applyPreset("studio");
-    this.lighting.updateSun(42, 54, 1.8);
-    this.lighting.updateEnvironment(1.15, 0);
+    this.refiner = new StillRefiner(
+      this.renderer,
+      this.camera,
+      this.lighting,
+      () => this.shading.render(this.renderer, this.scene, this.camera),
+      () => this.shading.isTranslucent
+    );
 
     this.gridHelper = new THREE.GridHelper(10, 20, 0x2a3140, 0x1d212b);
     this.gridHelper.position.y = 0;
@@ -154,7 +163,7 @@ export class Viewer3D {
 
     this.scene.add(this.modelGroup);
     this.scene.add(this.highlightGroup);
-    this.shading = new ShadingController(this.wireUniforms, this.xrayBundle);
+    this.shading = new ShadingController(this.wireUniforms, this.xrayUniforms);
 
     this.resize();
     this.startLoop();
@@ -189,8 +198,11 @@ export class Viewer3D {
       if (moved || this.needsRender) {
         this.needsRender = false;
         if (this.canvas.clientWidth >= 2 && this.canvas.clientHeight >= 2) {
-          this.renderer.render(this.scene, this.camera);
+          this.shading.render(this.renderer, this.scene, this.camera);
+          this.refiner.reset(now);
         }
+      } else if (!this.animPlaying) {
+        this.refiner.step(now);
       }
     };
     this.rafId = requestAnimationFrame(tick);
@@ -260,6 +272,12 @@ export class Viewer3D {
     const fit = fitModelToStage(object);
     this.modelRadius = fit.radius;
     this.modelGroup.add(object);
+    // Animações podem sair da caixa da pose inicial: folga maior para a sombra não ser cortada.
+    const modelBox = new THREE.Box3().setFromObject(object);
+    this.lighting.fitShadows(
+      modelBox.isEmpty() ? new THREE.Vector3() : modelBox.getCenter(new THREE.Vector3()),
+      fit.radius * (animations.length ? 1.6 : 1.05)
+    );
     this.shading.bindRoot(this.modelGroup);
     this.frameCamera();
 
@@ -657,8 +675,8 @@ export class Viewer3D {
   }
 
   public setXrayParams(opacity: number, fresnel: number) {
-    this.xrayBundle.uXrayOpacity.value = opacity;
-    this.xrayBundle.uFresnelEdge.value = fresnel;
+    this.xrayUniforms.uXrayOpacity.value = opacity;
+    this.xrayUniforms.uFresnelEdge.value = fresnel;
     this.invalidate();
   }
 
@@ -697,6 +715,7 @@ export class Viewer3D {
     if (!mat) return [];
     applyNormalConventionToMaterial(mat, convention);
     mat.needsUpdate = true;
+    this.shading.invalidateMaterialStandins();
     this.invalidate();
     return this.shading.summarizeMaterials();
   }
@@ -1116,6 +1135,7 @@ export class Viewer3D {
     cancelAnimationFrame(this.rafId);
     this.clearCurrentModel();
     this.controls.dispose();
+    this.refiner.dispose();
     this.lighting.dispose();
     this.gridHelper.geometry.dispose();
     (this.gridHelper.material as THREE.Material).dispose();

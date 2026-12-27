@@ -100,6 +100,10 @@ fn sample_window_into_tracked(window: &WebviewWindow, tracked: &mut TrackedWindo
     let Ok(fullscreen) = window.is_fullscreen() else {
         return;
     };
+    // Em tela cheia o Windows perde a noção de "maximizada"; vale o estado de antes dela.
+    if fullscreen {
+        return;
+    }
     let prev_mode = (tracked.state.maximized, tracked.state.fullscreen);
 
     tracked.state.maximized = maximized;
@@ -170,9 +174,9 @@ pub fn setup_window_state(app: &App) {
             has_position = false;
         }
 
-        if st.fullscreen {
-            let _ = window.set_fullscreen(true);
-        } else if st.maximized {
+        // Tela cheia só existe durante um vídeo: nunca reabrir o app nela.
+        initial.fullscreen = false;
+        if st.maximized {
             let _ = window.maximize();
         }
     } else {

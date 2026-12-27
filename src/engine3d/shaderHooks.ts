@@ -21,7 +21,13 @@ export interface CutoutUniforms {
   channel: "a" | "g";
 }
 
+export interface XrayUniforms {
+  uXrayOpacity: { value: number };
+  uFresnelEdge: { value: number };
+}
+
 export interface MegaViewShaderState {
+  xray?: XrayUniforms;
   swizzle?: SwizzleUniforms;
   wire?: WireUniforms;
   cutout?: CutoutUniforms;
@@ -34,12 +40,56 @@ export function getMegaViewShaderState(material: THREE.Material): MegaViewShader
   return material.userData.mvShader as MegaViewShaderState;
 }
 
+/** Compartilhado por todos os materiais PBR; quem define o valor é o LightingRig. */
+export const lightUniforms = { uMvEnvDiffuse: { value: 1 } };
+
+// A 2ª luz direcional com sombra é o céu (LightingRig.skyLight): conta como luz ambiente difusa,
+// recebe o AO da textura e não gera brilho próprio, porque o reflexo do céu já vem do ambiente.
+// Onde ela é bloqueada, o reflexo do ambiente também escurece (oclusão dos metais).
+const DIR_LOOP = THREE.ShaderChunk.lights_fragment_begin.indexOf("getDirectionalLightInfo(");
+const LIGHTS_WITH_SKY =
+  THREE.ShaderChunk.lights_fragment_begin.slice(0, DIR_LOOP) +
+  THREE.ShaderChunk.lights_fragment_begin.slice(DIR_LOOP).replace(
+    /RE_Direct\( directLight,.*\);/,
+    (call) => `#if UNROLLED_LOOP_INDEX == 1
+		mvDiffuse = reflectedLight.directDiffuse;
+		mvSpecular = reflectedLight.directSpecular;
+		${call}
+		reflectedLight.indirectDiffuse += reflectedLight.directDiffuse - mvDiffuse;
+		reflectedLight.directDiffuse = mvDiffuse;
+		reflectedLight.directSpecular = mvSpecular;
+		if ( directionalLight.color.g > 0.0 && dot( geometryNormal, directLight.direction ) > 0.0 )
+			mvSkyVisible = directLight.color.g / directionalLight.color.g;
+		#else
+		${call}
+		#endif`
+  );
+
+function installSkyLight(shader: { uniforms: Record<string, unknown>; fragmentShader: string }) {
+  Object.assign(shader.uniforms, lightUniforms);
+  shader.fragmentShader = shader.fragmentShader
+    .replace("void main() {", "uniform float uMvEnvDiffuse;\nvoid main() {")
+    .replace("#include <lights_fragment_begin>", `vec3 mvDiffuse;\nvec3 mvSpecular;\nfloat mvSkyVisible = 1.0;\n${LIGHTS_WITH_SKY}`)
+    .replace(
+      "#include <lights_fragment_maps>",
+      `#include <lights_fragment_maps>
+#if defined( RE_IndirectDiffuse ) && defined( USE_ENVMAP )
+  iblIrradiance *= uMvEnvDiffuse * mvSkyVisible;
+#endif
+#if defined( RE_IndirectSpecular ) && defined( USE_ENVMAP )
+  radiance *= mix( 1.0, mvSkyVisible, 0.8 );
+#endif`
+    );
+}
+
 export function installMegaViewShader(material: THREE.Material) {
   if (material.userData.mvShaderInstalled) return;
   material.userData.mvShaderInstalled = true;
 
   material.onBeforeCompile = (shader) => {
     const state = getMegaViewShaderState(material);
+
+    if ((material as THREE.MeshStandardMaterial).isMeshStandardMaterial) installSkyLight(shader);
 
     // 1. PBR Swizzle (ORM / ARM / RMA / MRAO / Unity Mask / Separate R/G/B)
     if (state.swizzle) {
@@ -148,8 +198,23 @@ void main() {`
       gl_FragColor = vec4(uWireColor, edgeFactor);
     } else {
       gl_FragColor.rgb = mix(gl_FragColor.rgb, uWireColor, edgeFactor * 0.85);
+      gl_FragColor.a = max(gl_FragColor.a, edgeFactor * 0.85);
     }
   }`
+        );
+    }
+
+    // 4. X-Ray: o mesmo material, translúcido; as bordas ficam mais opacas para a forma continuar legível.
+    if (state.xray) {
+      Object.assign(shader.uniforms, state.xray);
+      const lit = (material as THREE.MeshStandardMaterial).isMeshStandardMaterial;
+      shader.fragmentShader = shader.fragmentShader
+        .replace("void main() {", "uniform float uXrayOpacity;\nuniform float uFresnelEdge;\nvoid main() {")
+        .replace(
+          "#include <dithering_fragment>",
+          `#include <dithering_fragment>
+  float mvRim = ${lit ? "pow(1.0 - abs(dot(normalize(vViewPosition), nonPerturbedNormal)), 3.0) * uFresnelEdge" : "0.0"};
+  gl_FragColor.a *= mix(uXrayOpacity, 1.0, mvRim * 0.6);`
         );
     }
   };
@@ -161,6 +226,7 @@ void main() {`
       s.swizzle ? "sw" : "-",
       s.cutout ? `co:${s.cutout.channel}` : "-",
       s.wire ? "wr" : "-",
+      s.xray ? "xr" : "-",
     ].join("|");
   };
 }

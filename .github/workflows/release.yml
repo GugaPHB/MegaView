@@ -63,10 +63,10 @@ jobs:
           tagName: v__VERSION__
           releaseName: MegaView v__VERSION__
           releaseBody: |
-            ### MegaView v__VERSION__ — Visualizador 2D RGBA/ORM & 3D PBR/UV
+            ### MegaView v__VERSION__ — Visualizador 2D RGBA/ORM, 3D PBR/UV e vídeo
 
             - **Windows**: baixe e execute `MegaView___VERSION___x64-setup.exe`
-            - **Linux**: baixe `.AppImage` (executável portátil) ou `.deb` (Ubuntu / Debian)
+            - **Linux**: baixe `.AppImage` (executável portátil) ou `.deb` (Ubuntu / Debian), sem o módulo de vídeo
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}

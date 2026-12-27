@@ -77,3 +77,15 @@ input[type="range"].mv-slider::-webkit-slider-thumb {
 input[type="range"].mv-slider::-webkit-slider-thumb:hover {
   background: #7DD3FC;
 }
+
+input[type="range"].mv-boost::-webkit-slider-thumb {
+  background: #FBBF24;
+  box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.45);
+}
+
+/* Vídeo: a superfície nativa fica por baixo da WebView */
+html.mv-see-through,
+html.mv-see-through body,
+html.mv-see-through #root {
+  background: transparent !important;
+}

@@ -11,7 +11,9 @@ import {
   X,
 } from "lucide-react";
 import { PACKING_PRESETS } from "../lib/packingPresets";
-import { isTauriRuntime, openFileWithDialog } from "../lib/protocol";
+import { openFileWithDialog } from "../lib/openDialog";
+import { isTauriRuntime } from "../lib/protocol";
+import { viewerFor } from "../lib/viewerRegistry";
 import { useAppStore } from "../store/useAppStore";
 import type { ChannelId } from "../types/megaview";
 
@@ -24,6 +26,7 @@ function formatCompactTris(n: number): string {
 export const TopBar: React.FC = () => {
   const activeFile = useAppStore((s) => s.activeFile);
   const viewMode = useAppStore((s) => s.viewMode);
+  const statusLabel = useAppStore((s) => s.statusLabel);
   const embedded2DTexture = useAppStore((s) => s.embedded2DTexture);
   const imageInfo2D = useAppStore((s) => s.imageInfo2D);
   const channels = useAppStore((s) => s.channels);
@@ -76,8 +79,11 @@ export const TopBar: React.FC = () => {
       ? embedded2DTexture.sourceName
       : activeFile?.name || "MegaView";
 
+  const viewer = viewerFor(activeFile?.kind);
   const canNavSiblings =
-    Boolean(activeFile) && !embedded2DTexture && (activeFile?.siblings.length ?? 0) > 1;
+    !embedded2DTexture &&
+    (activeFile?.siblings ?? []).filter((s) => viewerFor(s.kind)?.navGroup === viewer?.navGroup)
+      .length > 1;
 
   const channelPillConfig: Array<{
     id: ChannelId;
@@ -152,7 +158,7 @@ export const TopBar: React.FC = () => {
                     ? `${imageInfo2D.width}×${imageInfo2D.height} · ${imageInfo2D.formatLabel}`
                     : viewMode === "3d" && meshStats
                       ? `${formatCompactTris(meshStats.triangles)} · ${materials.length} mats`
-                      : activeFile?.ext.toUpperCase()}
+                      : [statusLabel, activeFile?.ext.toUpperCase()].filter(Boolean).join(" · ")}
                 </div>
               </div>
             </div>
@@ -161,14 +167,14 @@ export const TopBar: React.FC = () => {
               <div className="flex items-center gap-0.5 ml-1">
                 <button
                   onClick={() => void navigateSibling(-1)}
-                  title="Arquivo Anterior (←)"
+                  title={`Arquivo Anterior (${viewer?.siblingKeys.prev})`}
                   className="p-1 rounded-md text-gray-400 hover:text-white hover:bg-[#242935] cursor-pointer"
                 >
                   <ChevronLeft className="w-4 h-4" />
                 </button>
                 <button
                   onClick={() => void navigateSibling(1)}
-                  title="Próximo Arquivo (→)"
+                  title={`Próximo Arquivo (${viewer?.siblingKeys.next})`}
                   className="p-1 rounded-md text-gray-400 hover:text-white hover:bg-[#242935] cursor-pointer"
                 >
                   <ChevronRight className="w-4 h-4" />

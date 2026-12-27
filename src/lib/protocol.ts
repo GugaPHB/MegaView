@@ -1,5 +1,4 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
-import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import type { DecodedTextureData, FileContext, LaunchBootPayload, ShellStatus } from "../types/megaview";
 
 export const EXTENSIONS_2D = [
@@ -142,36 +141,4 @@ export async function unregisterFileAssociations(): Promise<ShellStatus> {
 export async function openWindowsDefaultApps(): Promise<void> {
   if (!isTauriRuntime()) return;
   await invoke("open_windows_default_apps");
-}
-
-export async function openFileWithDialog(
-  onOpenPath: (path: string) => Promise<void>,
-  onError: (msg: string) => void
-): Promise<void> {
-  if (!isTauriRuntime()) {
-    onError("Abra o aplicativo instalado MegaView para selecionar arquivos locais.");
-    return;
-  }
-  try {
-    const selected = await openFileDialog({
-      multiple: false,
-      title: "Abrir Imagem 2D ou Modelo 3D",
-      filters: [
-        {
-          name: "Todos os Suportados (2D & 3D)",
-          extensions: [...EXTENSIONS_2D, ...EXTENSIONS_3D],
-        },
-        { name: "Imagens & Texturas 2D", extensions: EXTENSIONS_2D },
-        { name: "Modelos 3D", extensions: EXTENSIONS_3D },
-      ],
-    });
-    const path = typeof selected === "string" ? selected : Array.isArray(selected) ? selected[0] : null;
-    if (path) {
-      await onOpenPath(path);
-    }
-  } catch (err) {
-    onError(
-      `Falha ao abrir seletor de arquivos: ${err instanceof Error ? err.message : String(err)}`
-    );
-  }
 }

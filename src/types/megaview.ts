@@ -1,4 +1,6 @@
-export type ViewMode = "boot" | "welcome" | "2d" | "3d";
+/** Tipos de arquivo; cada um tem um visualizador em lib/viewerRegistry.ts. */
+export type FileKind = "2d" | "3d" | "video";
+export type ViewMode = "boot" | "welcome" | FileKind;
 
 export interface LaunchBootPayload {
   path: string;
@@ -10,7 +12,7 @@ export interface SiblingEntry {
   path: string;
   name: string;
   ext: string;
-  kind: "2d" | "3d" | "unsupported";
+  kind: FileKind | "unsupported";
 }
 
 export interface TextureCandidate {
@@ -20,7 +22,7 @@ export interface TextureCandidate {
 }
 
 export interface FileContext {
-  kind: "2d" | "3d" | "unsupported";
+  kind: FileKind | "unsupported";
   path: string;
   name: string;
   ext: string;
@@ -188,7 +190,7 @@ export interface ShellStatus {
 export interface RecentFileEntry {
   path: string;
   name: string;
-  kind: "2d" | "3d";
+  kind: FileKind;
   ext: string;
   openedAt: number;
 }

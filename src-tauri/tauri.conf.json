@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "MegaView",
-  "version": "0.1.5",
+  "version": "0.2.0",
   "identifier": "com.megaview.viewer",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -33,7 +33,7 @@
     "active": true,
     "targets": "all",
     "category": "Graphics and Design",
-    "shortDescription": "Visualizador leve de texturas 2D (RGBA/ORM) e modelos 3D PBR",
+    "shortDescription": "Visualizador leve de texturas 2D (RGBA/ORM), modelos 3D PBR e vídeos",
     "longDescription": "MegaView é um visualizador desktop nativo que une inspeção de canais RGBA/ORM e edição rápida 2D com visualização 3D PBR completa, topologia nativa em quads e editor UV integrado.",
     "icon": [
       "icons/32x32.png",
@@ -76,6 +76,12 @@
         "ext": ["glb", "gltf", "fbx", "obj", "stl", "ply", "dae", "3ds", "usdz"],
         "name": "MegaView 3D Asset",
         "description": "Modelo 3D PBR (MegaView)",
+        "role": "Viewer"
+      },
+      {
+        "ext": ["mkv", "mp4", "mov", "avi", "webm", "ts", "m2ts", "wmv", "flv", "mpg", "mpeg", "m4v"],
+        "name": "MegaView Video",
+        "description": "Vídeo (MegaView)",
         "role": "Viewer"
       }
     ]

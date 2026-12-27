@@ -87,11 +87,17 @@ Grab pre-built installers from [**GitHub Releases**](https://github.com/GugaPHB/
 - **Auto Texture Discovery & Manual Slot Assignment**: Scans model folders, nested subfolders (`Textures/`, `*.fbm/`), and parent sibling folders (`../Textures/`, `../Maps/`, `../Materials/`). Click any material slot directly to assign, replace, clear, or send a map straight into **2D** inspection.
 - **True Native Wireframe Topology (Static & Rigged Meshes)**: On `.obj` and `.fbx` meshes, native quads and n-gons render cleanly without artificial triangulation diagonals in both the **3D viewport** and the **UV map**. Wireframe overlays directly on top of full PBR textures — including rigged `SkinnedMesh` characters — while keeping `Wireframe Only` optional.
 - **Skeleton / Rig Viewer & Animation Player**: Auto-detects bones and animation clips on `.glb`/`.gltf`/`.fbx`/`.dae` assets. Toggle rig visibility (**Hidden** / **Show Rig** / **Isolate Rig**), reset to **Bind Pose (T-Pose)**, switch between multiple animation clips, **Play / Pause**, scrub the timeline, adjust playback speed (`0.25×`–`2×`), and toggle loop while keeping **0% GPU idle** when paused.
-- **Shading & Lighting Controls**: `Full PBR`, `Unlit`, `Clay`, adjustable Fresnel `X-Ray`, `Wireframe` overlay or `Wireframe Only`, `Quick Channels` thumbnails, customizable environment presets (`Studio`, `Neutral`, `Outdoor`, `Rim`) and interactive Sun azimuth/elevation sliders.
+- **Shading & Lighting Controls**: `Full PBR`, `Unlit`, `Clay`, translucent textured `X-Ray`, `Wireframe` overlay or `Wireframe Only`, `Quick Channels` thumbnails, customizable environment presets (`Neutral` by default, `Studio`, `Outdoor`, `Rim`), still-camera refinement (real occlusion, soft shadows, extra anti-aliasing) and interactive Sun azimuth/elevation sliders.
 - **Hardware-Accelerated Split `3D | UV` View**: WebGL2 UV renderer supporting `UV0`/`UV1`, background **PBR Map Switcher** (`Albedo`, `Normal`, `ORM / Packed`, individual channels, `Roughness`, `Metalness`, `AO`, `Checker`, `Grid`), and synchronized island selection highlighted in yellow with a crisp **white outer boundary contour** where the UV island ends.
 
+### Video — Player & Subtitles (Windows)
+- **GPU-Accelerated Playback**: Powered by `libmpv` — `MKV`, `MP4`, `MOV`, HEVC 10-bit, AV1, AC3/DTS audio, multiple audio tracks and chapters. The engine is only loaded when a video is opened.
+- **Subtitles**: `SRT`, `ASS`/`SSA`, `VTT` — picked from disk, **dropped onto the video**, auto-detected in the same folder, or embedded. Live delay correction, size and position; subtitles move up while the controls are visible.
+- **Precise Navigation**: 1 / 5 / 30 s jumps, frame stepping, `0.25×`–`4×` speed, A-B loop, resume where you left off, volume boost up to **200%** with a limiter.
+- **Clean Screen**: Controls and cursor disappear after 2 s; press `?` for a compact shortcut guide. Capture any frame as PNG and send it straight to the **2D** editor.
+
 ### Desktop Ergonomics
-- **Window State Persistence**: Remembers exact window position, size, maximized, and fullscreen state across restarts.
+- **Window State Persistence**: Remembers exact window position, size, and maximized state across restarts.
 - **Single-Instance CLI Integration & Windows File Associations**: Opening assets from Explorer reuses the active window; built-in Windows Registry settings let you set MegaView as your default viewer.
 
 ---
@@ -102,6 +108,7 @@ Grab pre-built installers from [**GitHub Releases**](https://github.com/GugaPHB/
 | :--- | :--- |
 | **2D Images & Textures** | `PNG`, `JPG` / `JPEG`, `WebP`, `TGA`, `DDS`, `PSD`, `EXR`, `HDR`, `TIF` / `TIFF`, `KTX2`, `QOI`, `BMP`, `GIF`, `ICO` |
 | **3D Assets** | `GLB`, `GLTF` (Draco, Meshopt, KTX2, SpecGloss), `FBX` (Binary & ASCII), `OBJ` (+ extended `MTL` `map_ORM`/`map_Pr`/`map_Pm`), `STL`, `PLY`, `DAE`, `3DS`, `USDZ` |
+| **Video (Windows)** | `MKV`, `MP4`, `M4V`, `MOV`, `AVI`, `WebM`, `TS`, `M2TS`, `WMV`, `FLV`, `MPG` / `MPEG` |
 
 ---
 
@@ -117,7 +124,12 @@ Grab pre-built installers from [**GitHub Releases**](https://github.com/GugaPHB/
 | **2D / 3D** | `F` or Double Click | Fit image / Frame 3D model |
 | **3D** | `Space` · `B` / `Shift+B` | Play/Pause animation · Show/Hide or Isolate Rig |
 | **3D** | Left / Right Drag / Wheel | Orbit / Pan / Zoom |
-| **General** | `←` / `→` | Navigate previous / next asset in folder |
+| **Video** | `Space` · `F` or Double Click · `?` | Play/Pause · Fullscreen · Shortcut guide |
+| **Video** | `←` / `→` (`Shift` / `Ctrl`) · `,` / `.` | Seek 5 s (1 s / 30 s) · Frame step |
+| **Video** | `↑` / `↓` or Wheel · `M` · `[` / `]` | Volume (up to 200%) · Mute · Speed |
+| **Video** | `G` / `H` (`Shift`) · `L` · `S` | Subtitle delay ±50 ms (±500 ms) · A-B loop · Capture frame |
+| **Video** | `PgUp` / `PgDn` | Previous / next video in folder |
+| **2D / 3D** | `←` / `→` | Navigate previous / next asset in folder |
 
 ---
 
@@ -126,6 +138,7 @@ Grab pre-built installers from [**GitHub Releases**](https://github.com/GugaPHB/
 - **Rust Backend (`src-tauri/`)**: Tauri v2 with custom `megaview://` URI protocol (`/raw` and `/decode`), native decoding for studio texture formats (`TGA`, `DDS`, `PSD`, `EXR`, `HDR`, `TIFF`), recursive texture tree discovery, edited image export, Windows shell integration, and window geometry persistence.
 - **2D Engine (`src/engine2d/`)**: WebGL2 shader pipeline with RGBA8/RGBA32F accuracy, channel swizzling, adaptive pixel grid, and offscreen canvas editor.
 - **3D Engine (`src/engine3d/`)**: Three.js with custom `onBeforeCompile` GLSL hooks (PBR channel-packing swizzle + single-pass barycentric quad/n-gon wireframe) and GPU-accelerated UV canvas.
+- **Video Module (`src/modules/video/` + `src-tauri/src/video/`)**: Direct FFI to `libmpv` rendering in a native window underneath the transparent WebView. Self-contained: viewers register themselves in `src/lib/viewerRegistry.ts`.
 
 ### Prerequisites
 - **Node.js 20+** & **npm**
@@ -150,12 +163,15 @@ npm run build
 # 5. Run Rust backend unit tests
 cd src-tauri && cargo test
 
-# 6. Build native installer (.exe on Windows / .deb & .AppImage on Linux)
+# 6. Run the video end-to-end tests against a built app (Windows, requires ffmpeg and python)
+node scripts/e2e/video.mjs src-tauri/target/release/megaview.exe <output-folder>
+
+# 7. Build native installer (.exe on Windows / .deb & .AppImage on Linux)
 npx tauri build
 ```
 
 ---
 
 <div align="center">
-  <sub>Released under the <a href="LICENSE">MIT License</a>.</sub>
+  <sub>Released under the <a href="LICENSE">MIT License</a>. The Windows build bundles <a href="https://mpv.io">libmpv</a> (LGPL-2.1-or-later).</sub>
 </div>

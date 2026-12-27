@@ -48,6 +48,8 @@ pub fn classify_ext(ext: &str) -> &'static str {
         "2d"
     } else if EXTENSIONS_3D.contains(&lower.as_str()) {
         "3d"
+    } else if crate::video::handles_ext(&lower) {
+        "video"
     } else {
         "unsupported"
     }

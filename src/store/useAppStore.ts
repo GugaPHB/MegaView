@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { detectPackingPresetFromName } from "../lib/packingPresets";
 import { inspectFile, isTauriRuntime } from "../lib/protocol";
+import { viewerFor } from "../lib/viewerRegistry";
 import type {
   Alpha2DMode,
   AnimationClipSummary,
@@ -56,12 +57,15 @@ export interface AppState {
   error: string | null;
   recentFiles: RecentFileEntry[];
   settingsOpen: boolean;
+  fullscreen: boolean;
+  /** Resumo do arquivo para a barra superior, informado pelo visualizador. */
+  statusLabel: string | null;
   pendingUnsavedAction: PendingUnsavedAction | null;
   saveHandler2D: ((saveAs: boolean) => Promise<boolean>) | null;
   canOverwrite2D: boolean;
 
-  // Bridge from 3D slot -> 2D Inspector
-  returnTo3DPath: string | null;
+  /** Arquivo ao qual voltar quando o 2D foi aberto a partir de outro visualizador. */
+  returnToPath: string | null;
   embedded2DTexture: DecodedTextureData | null;
 
   // 2D State
@@ -133,9 +137,9 @@ export interface AppState {
   finishBootToWelcome: () => void;
   setViewportReady: (ready: boolean) => void;
   openPreloadedContext: (ctx: FileContext) => void;
-  openFilePath: (path: string, opts?: { keepReturnTo3D?: boolean; force?: boolean }) => Promise<void>;
+  openFilePath: (path: string, opts?: { keepReturnTo3D?: boolean; returnTo?: string; force?: boolean }) => Promise<void>;
   openEmbeddedTextureIn2D: (tex: DecodedTextureData) => void;
-  returnTo3D: () => Promise<void>;
+  returnToOrigin: () => Promise<void>;
   navigateSibling: (delta: -1 | 1) => Promise<void>;
   setSettingsOpen: (open: boolean) => void;
   setPendingUnsavedAction: (action: PendingUnsavedAction | null) => void;
@@ -208,6 +212,78 @@ export interface AppState {
   setAnimationSpeed: (speed: number) => void;
 }
 
+function failurePatch(s: AppState, error: string): Partial<AppState> {
+  return {
+    viewMode: s.viewMode === "boot" ? "welcome" : s.viewMode,
+    loading: false,
+    loadingMessage: null,
+    error,
+  };
+}
+
+/** Estado inicial de cada visualizador ao receber um arquivo novo. */
+function resetFor(ctx: FileContext): Partial<AppState> {
+  if (ctx.kind === "2d") {
+    return {
+      channels: { r: true, g: true, b: true, a: true },
+      soloChannel: null,
+      alphaMode2D: "straight",
+      packingPreset2D: detectPackingPresetFromName(ctx.name),
+      editMode: false,
+      activeTool: "select",
+      isDirty2D: false,
+      canUndo2D: false,
+      canRedo2D: false,
+      hoverPixel: null,
+    };
+  }
+  if (ctx.kind === "3d") {
+    return {
+      shadingMode: "full_pbr",
+      wireframeOnly: false,
+      selectedUvIsland: null,
+      skeletonMode: "hidden",
+      rigInfo: null,
+      animations3D: [],
+      activeAnimationIndex: -1,
+      animationPlaying: false,
+      materials: [],
+      meshStats: null,
+    };
+  }
+  return {};
+}
+
+/** Troca para o visualizador do arquivo inspecionado (ou explica por que não dá). */
+function contextPatch(
+  s: AppState,
+  ctx: FileContext,
+  returnToPath: string | null = null
+): Partial<AppState> {
+  const { kind } = ctx;
+  if (kind === "unsupported" || !viewerFor(kind)) {
+    return failurePatch(s, `Formato não suportado: .${ctx.ext || "desconhecido"}`);
+  }
+  const recentFiles: RecentFileEntry[] = [
+    { path: ctx.path, name: ctx.name, kind, ext: ctx.ext, openedAt: Date.now() },
+    ...s.recentFiles.filter((r) => r.path.toLowerCase() !== ctx.path.toLowerCase()),
+  ].slice(0, 12);
+  saveRecentFiles(recentFiles);
+
+  return {
+    ...resetFor(ctx),
+    activeFile: ctx,
+    viewMode: kind,
+    recentFiles,
+    returnToPath: kind === "2d" ? returnToPath : null,
+    embedded2DTexture: null,
+    statusLabel: null,
+    loading: true,
+    loadingMessage: `Carregando ${ctx.name}...`,
+    viewportReady: s.viewMode === kind && s.viewportReady,
+  };
+}
+
 export const useAppStore = create<AppState>((set, get) => ({
   activeFile: null,
   viewMode: isTauriRuntime() ? "boot" : "welcome",
@@ -217,11 +293,13 @@ export const useAppStore = create<AppState>((set, get) => ({
   error: null,
   recentFiles: loadRecentFiles(),
   settingsOpen: false,
+  fullscreen: false,
+  statusLabel: null,
   pendingUnsavedAction: null,
   saveHandler2D: null,
   canOverwrite2D: false,
 
-  returnTo3DPath: null,
+  returnToPath: null,
   embedded2DTexture: null,
 
   channels: { r: true, g: true, b: true, a: true },
@@ -253,10 +331,10 @@ export const useAppStore = create<AppState>((set, get) => ({
   wireframeThickness: 1.2,
   wireframeColor: "#38BDF8",
   xray: false,
-  xrayOpacity: 0.42,
+  xrayOpacity: 0.35,
   xrayFresnel: 0.65,
   layout3D: "3d",
-  lightingPreset: "studio",
+  lightingPreset: "neutral",
   sunAzimuth: 42,
   sunElevation: 54,
   sunIntensity: 1.8,
@@ -288,74 +366,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   setViewportReady: (viewportReady) => set({ viewportReady }),
 
-  openPreloadedContext: (ctx) => {
-    if (ctx.kind === "unsupported") {
-      set((s) => ({
-        viewMode: s.viewMode === "boot" ? "welcome" : s.viewMode,
-        loading: false,
-        loadingMessage: null,
-        error: `Formato não suportado: .${ctx.ext || "desconhecido"}`,
-      }));
-      return;
-    }
-
-    const updatedRecent: RecentFileEntry[] = [
-      {
-        path: ctx.path,
-        name: ctx.name,
-        kind: ctx.kind,
-        ext: ctx.ext,
-        openedAt: Date.now(),
-      },
-      ...get().recentFiles.filter((r) => r.path.toLowerCase() !== ctx.path.toLowerCase()),
-    ].slice(0, 12);
-    saveRecentFiles(updatedRecent);
-
-    if (ctx.kind === "2d") {
-      const detectedPacking = detectPackingPresetFromName(ctx.name);
-      set({
-        activeFile: ctx,
-        viewMode: "2d",
-        recentFiles: updatedRecent,
-        returnTo3DPath: null,
-        embedded2DTexture: null,
-        channels: { r: true, g: true, b: true, a: true },
-        soloChannel: null,
-        alphaMode2D: "straight",
-        packingPreset2D: detectedPacking,
-        editMode: false,
-        activeTool: "select",
-        isDirty2D: false,
-        canUndo2D: false,
-        canRedo2D: false,
-        hoverPixel: null,
-        loading: true,
-        loadingMessage: `Carregando ${ctx.name}...`,
-        viewportReady: false,
-      });
-    } else {
-      set({
-        activeFile: ctx,
-        viewMode: "3d",
-        recentFiles: updatedRecent,
-        returnTo3DPath: null,
-        embedded2DTexture: null,
-        shadingMode: "full_pbr",
-        wireframeOnly: false,
-        selectedUvIsland: null,
-        skeletonMode: "hidden",
-        rigInfo: null,
-        animations3D: [],
-        activeAnimationIndex: -1,
-        animationPlaying: false,
-        materials: [],
-        meshStats: null,
-        loading: true,
-        loadingMessage: `Carregando ${ctx.name}...`,
-        viewportReady: false,
-      });
-    }
-  },
+  openPreloadedContext: (ctx) => set((s) => contextPatch(s, ctx)),
 
   openFilePath: async (path, opts) => {
     if (!opts?.force && get().viewMode === "2d" && get().isDirty2D) {
@@ -378,97 +389,24 @@ export const useAppStore = create<AppState>((set, get) => ({
     });
     try {
       const ctx = await inspectFile(path);
-      if (ctx.kind === "unsupported") {
-        set((s) => ({
-          viewMode: s.viewMode === "boot" ? "welcome" : s.viewMode,
-          loading: false,
-          loadingMessage: null,
-          error: `Formato não suportado: .${ctx.ext || "desconhecido"}`,
-        }));
-        return;
-      }
-
-      const prev3D =
-        opts?.keepReturnTo3D && get().viewMode === "3d" && get().activeFile?.kind === "3d"
-          ? get().activeFile!.path
-          : opts?.keepReturnTo3D
-            ? get().returnTo3DPath
-            : null;
-
-      const updatedRecent: RecentFileEntry[] = [
-        {
-          path: ctx.path,
-          name: ctx.name,
-          kind: ctx.kind,
-          ext: ctx.ext,
-          openedAt: Date.now(),
-        },
-        ...get().recentFiles.filter((r) => r.path.toLowerCase() !== ctx.path.toLowerCase()),
-      ].slice(0, 12);
-      saveRecentFiles(updatedRecent);
-
-      if (ctx.kind === "2d") {
-        const detectedPacking = detectPackingPresetFromName(ctx.name);
-        const keepReady = get().viewMode === "2d" && get().viewportReady;
-        set({
-          activeFile: ctx,
-          viewMode: "2d",
-          recentFiles: updatedRecent,
-          returnTo3DPath: prev3D,
-          embedded2DTexture: null,
-          channels: { r: true, g: true, b: true, a: true },
-          soloChannel: null,
-          alphaMode2D: "straight",
-          packingPreset2D: detectedPacking,
-          editMode: false,
-          activeTool: "select",
-          isDirty2D: false,
-          canUndo2D: false,
-          canRedo2D: false,
-          hoverPixel: null,
-          loading: true,
-          loadingMessage: `Carregando ${ctx.name}...`,
-          viewportReady: keepReady,
-        });
-      } else {
-        const keepReady = get().viewMode === "3d" && get().viewportReady;
-        set({
-          activeFile: ctx,
-          viewMode: "3d",
-          recentFiles: updatedRecent,
-          returnTo3DPath: null,
-          embedded2DTexture: null,
-          shadingMode: "full_pbr",
-          wireframeOnly: false,
-          selectedUvIsland: null,
-          skeletonMode: "hidden",
-          rigInfo: null,
-          animations3D: [],
-          activeAnimationIndex: -1,
-          animationPlaying: false,
-          materials: [],
-          meshStats: null,
-          loading: true,
-          loadingMessage: `Carregando ${ctx.name}...`,
-          viewportReady: keepReady,
-        });
-      }
+      const state = get();
+      const from3D =
+        state.viewMode === "3d" && state.activeFile?.kind === "3d"
+          ? state.activeFile.path
+          : state.returnToPath;
+      const returnToPath = opts?.returnTo ?? (opts?.keepReturnTo3D ? from3D : null);
+      set((s) => contextPatch(s, ctx, returnToPath));
     } catch (err) {
-      set((s) => ({
-        viewMode: s.viewMode === "boot" ? "welcome" : s.viewMode,
-        loading: false,
-        loadingMessage: null,
-        error: err instanceof Error ? err.message : String(err),
-      }));
+      set((s) => failurePatch(s, err instanceof Error ? err.message : String(err)));
     }
   },
 
   openEmbeddedTextureIn2D: (tex) => {
-    const current3D = get().activeFile?.kind === "3d" ? get().activeFile!.path : get().returnTo3DPath;
+    const current3D = get().activeFile?.kind === "3d" ? get().activeFile!.path : get().returnToPath;
     const detectedPacking = detectPackingPresetFromName(tex.sourceName);
     set({
       viewMode: "2d",
-      returnTo3DPath: current3D,
+      returnToPath: current3D,
       embedded2DTexture: tex,
       channels: { r: true, g: true, b: true, a: true },
       soloChannel: null,
@@ -487,20 +425,23 @@ export const useAppStore = create<AppState>((set, get) => ({
     });
   },
 
-  returnTo3D: async () => {
-    const target = get().returnTo3DPath;
+  returnToOrigin: async () => {
+    const target = get().returnToPath;
     if (!target) return;
     await get().openFilePath(target);
   },
 
   navigateSibling: async (delta) => {
     const file = get().activeFile;
-    if (!file || file.siblings.length <= 1 || file.currentIndex < 0) return;
+    if (!file || file.currentIndex < 0) return;
+    const group = viewerFor(file.kind)?.navGroup;
     const len = file.siblings.length;
-    const nextIdx = (file.currentIndex + delta + len) % len;
-    const next = file.siblings[nextIdx];
-    if (next) {
-      await get().openFilePath(next.path);
+    for (let step = 1; step < len; step++) {
+      const next = file.siblings[(file.currentIndex + delta * step + len * step) % len];
+      if (viewerFor(next.kind)?.navGroup === group) {
+        await get().openFilePath(next.path);
+        return;
+      }
     }
   },
 

@@ -9,9 +9,9 @@ import type {
 } from "../types/megaview";
 import { ensureMaterialPackingMeta, type MaterialPackingMeta } from "./pbrPacking";
 import { releaseMaterials } from "./release";
-import { getMegaViewShaderState, installMegaViewShader, type WireUniforms } from "./shaderHooks";
+import { getMegaViewShaderState, installMegaViewShader, type WireUniforms, type XrayUniforms } from "./shaderHooks";
 import { attachWireToMaterial, prepareBarycentricGeometry } from "./wireframe";
-import { createXrayMaterial, type XrayUniformBundle } from "./xray";
+import { clonePbrMaterial, makeTranslucent, MODEL_LAYER, renderTranslucent } from "./xray";
 
 let sharedUvChecker: THREE.CanvasTexture | null = null;
 
@@ -210,6 +210,7 @@ function createSingleChannelInspectionMaterial(
         float v = (uCh == 0) ? t.r : (uCh == 1) ? t.g : (uCh == 2) ? t.b : t.a;
         if (uInv == 1) v = 1.0 - v;
         gl_FragColor = vec4(vec3(v), 1.0);
+        #include <dithering_fragment>
       }
     `,
   });
@@ -224,13 +225,14 @@ export class ShadingController {
   private mode: ShadingMode = "full_pbr";
   private xray = false;
   private wirePrepared = false;
+  private translucent = new Set<THREE.Material>();
 
   public wireUniforms: WireUniforms;
-  public xrayBundle: XrayUniformBundle;
+  public xrayUniforms: XrayUniforms;
 
-  constructor(wireUniforms: WireUniforms, xrayBundle: XrayUniformBundle) {
+  constructor(wireUniforms: WireUniforms, xrayUniforms: XrayUniforms) {
     this.wireUniforms = wireUniforms;
-    this.xrayBundle = xrayBundle;
+    this.xrayUniforms = xrayUniforms;
   }
 
   public bindRoot(root: THREE.Object3D) {
@@ -243,6 +245,7 @@ export class ShadingController {
       const mesh = obj as THREE.Mesh;
       if (!mesh.isMesh && !(mesh as THREE.SkinnedMesh).isSkinnedMesh) return;
       this.originalByMesh.set(mesh, mesh.material);
+      mesh.layers.enable(MODEL_LAYER);
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       for (const m of mats) {
         if (m && (m as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
@@ -267,11 +270,19 @@ export class ShadingController {
   public setMode(mode: ShadingMode, xray: boolean) {
     this.mode = mode;
     this.xray = xray;
-    if (xray && this.root && !this.wirePrepared) {
-      this.setWireframeEnabled(true);
-      return;
-    }
     this.apply();
+  }
+
+  public get isTranslucent() {
+    return this.translucent.size > 0;
+  }
+
+  public render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera) {
+    if (this.isTranslucent) {
+      renderTranslucent(renderer, scene, camera, [...this.translucent], this.xrayUniforms);
+    } else {
+      renderer.render(scene, camera);
+    }
   }
 
   public setMaterialHidden(uuid: string, hidden: boolean) {
@@ -307,7 +318,10 @@ export class ShadingController {
   public apply() {
     if (!this.root) return;
 
+    this.translucent.clear();
     for (const [mesh, origEntry] of this.originalByMesh.entries()) {
+      // A luz atravessa o que é translúcido.
+      mesh.receiveShadow = !this.xray;
       const resolveOne = (orig: THREE.Material): THREE.Material => {
         if (!orig) return orig;
         if (this.hiddenMaterials.has(orig.uuid)) {
@@ -320,28 +334,21 @@ export class ShadingController {
           return blank;
         }
 
-        if (this.xray) {
-          const xKey = `${orig.uuid}|xray`;
-          let xm = this.standinCache.get(xKey);
-          if (!xm) {
-            xm = createXrayMaterial(this.xrayBundle, orig.side);
-            this.standinCache.set(xKey, xm);
-          }
-          return xm;
-        }
-
-        if (this.mode === "full_pbr") {
+        if (this.mode === "full_pbr" && !this.xray) {
           if (this.wirePrepared) attachWireToMaterial(orig, this.wireUniforms);
           return orig;
         }
 
-        const key = `${orig.uuid}|${this.mode}`;
+        const key = `${orig.uuid}|${this.mode}|${this.xray}`;
         let built = this.standinCache.get(key);
         if (!built) {
-          built = this.buildStandin(orig as THREE.MeshStandardMaterial, this.mode);
+          const std = orig as THREE.MeshStandardMaterial;
+          built = this.mode === "full_pbr" ? clonePbrMaterial(std) : this.buildStandin(std, this.mode);
+          if (this.xray) makeTranslucent(built, this.xrayUniforms);
           this.standinCache.set(key, built);
         }
         if (this.wirePrepared) attachWireToMaterial(built, this.wireUniforms);
+        if (this.xray) this.translucent.add(built);
         return built;
       };
 
@@ -374,6 +381,7 @@ export class ShadingController {
         side: mat.side,
       });
       attachCutoutIfNeeded(clay, mat);
+      installMegaViewShader(clay);
       return clay;
     }
 

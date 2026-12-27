@@ -1,7 +1,13 @@
 import React from "react";
-import { Box, Clock, FolderOpen, Image as ImageIcon } from "lucide-react";
-import { openFileWithDialog } from "../lib/protocol";
+import { Clock, FolderOpen } from "lucide-react";
+import { openFileWithDialog } from "../lib/openDialog";
+import { VIEWERS, viewerFor } from "../lib/viewerRegistry";
 import { useAppStore } from "../store/useAppStore";
+
+const RecentIcon: React.FC<{ kind: string }> = ({ kind }) => {
+  const viewer = viewerFor(kind);
+  return viewer ? <viewer.Icon className={`w-4 h-4 shrink-0 ${viewer.accent.text}`} /> : null;
+};
 
 export const WelcomeScreen: React.FC = () => {
   const recentFiles = useAppStore((s) => s.recentFiles);
@@ -13,8 +19,8 @@ export const WelcomeScreen: React.FC = () => {
   };
 
   return (
-    <div className="flex-1 flex flex-col items-center justify-center p-8 bg-[#121418] overflow-y-auto">
-      <div className="w-full max-w-2xl space-y-6">
+    <div className="flex-1 min-h-0 flex flex-col items-center p-8 bg-[#121418] overflow-y-auto">
+      <div className="w-full max-w-4xl my-auto space-y-6">
         {/* Drop Hero Card */}
         <div className="rounded-2xl border-2 border-dashed border-[#2A2F3A] bg-[#171A21]/70 p-10 flex flex-col items-center text-center gap-4 shadow-2xl">
           <img
@@ -25,7 +31,7 @@ export const WelcomeScreen: React.FC = () => {
           <div>
             <h1 className="text-xl font-bold text-white tracking-tight">MegaView</h1>
             <p className="mt-1 text-sm text-gray-400">
-              Arraste qualquer textura 2D ou modelo 3D para cá, ou escolha um arquivo do computador.
+              Arraste qualquer textura, modelo 3D ou vídeo para cá, ou escolha um arquivo do computador.
             </p>
           </div>
 
@@ -34,35 +40,20 @@ export const WelcomeScreen: React.FC = () => {
             className="mt-1 flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#3B82F6] hover:bg-[#2563EB] text-white text-sm font-semibold shadow-lg transition cursor-pointer"
           >
             <FolderOpen className="w-4 h-4" />
-            Abrir Arquivo (2D / 3D)
+            Abrir Arquivo
           </button>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full pt-4 text-left">
-            <div className="p-3.5 rounded-xl bg-[#121418] border border-[#262B36]">
-              <div className="flex items-center gap-2 text-xs font-semibold text-emerald-300 mb-1.5">
-                <ImageIcon className="w-4 h-4" />
-                Modo 2D · Texturas &amp; Edição
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(230px,1fr))] gap-3 w-full pt-4 text-left">
+            {VIEWERS.map(({ kind, Icon, accent, welcome }) => (
+              <div key={kind} className="p-3.5 rounded-xl bg-[#121418] border border-[#262B36]">
+                <div className={`flex items-center gap-2 text-xs font-semibold mb-1.5 ${accent.text}`}>
+                  <Icon className="w-4 h-4 shrink-0" />
+                  {welcome.title}
+                </div>
+                <p className="text-[11px] text-gray-400 leading-relaxed">{welcome.description}</p>
+                <div className="mt-2 text-[10px] font-mono text-gray-500">{welcome.formats}</div>
               </div>
-              <p className="text-[11px] text-gray-400 leading-relaxed">
-                Canais RGBA separados (Unpremultiplied), Unreal ORM / Unity Mask, Tile 2×2, Pixel Grid, Recorte e Pintura rápida.
-              </p>
-              <div className="mt-2 text-[10px] font-mono text-gray-500">
-                PNG · JPG · WebP · TGA · DDS · PSD · EXR · HDR · TIFF · KTX2
-              </div>
-            </div>
-
-            <div className="p-3.5 rounded-xl bg-[#121418] border border-[#262B36]">
-              <div className="flex items-center gap-2 text-xs font-semibold text-[#38BDF8] mb-1.5">
-                <Box className="w-4 h-4" />
-                Modo 3D · PBR, ORM &amp; UV Split
-              </div>
-              <p className="text-[11px] text-gray-400 leading-relaxed">
-                Full Shader PBR, auto-detecção ORM/ARM/RMA, Iluminação Studio + Sol, Clay, Wireframe, X-Ray Fresnel e Split View 3D | UV.
-              </p>
-              <div className="mt-2 text-[10px] font-mono text-gray-500">
-                FBX · GLB · glTF · OBJ · STL · PLY · DAE · 3DS · USDZ
-              </div>
-            </div>
+            ))}
           </div>
         </div>
 
@@ -81,11 +72,7 @@ export const WelcomeScreen: React.FC = () => {
                   className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg bg-[#121418] hover:bg-[#1E232D] border border-[#262B36] text-left transition cursor-pointer"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
-                    {item.kind === "2d" ? (
-                      <ImageIcon className="w-4 h-4 text-emerald-400 shrink-0" />
-                    ) : (
-                      <Box className="w-4 h-4 text-[#38BDF8] shrink-0" />
-                    )}
+                    <RecentIcon kind={item.kind} />
                     <div className="min-w-0">
                       <div className="text-xs font-medium text-gray-200 truncate">{item.name}</div>
                       <div className="text-[10px] text-gray-500 truncate">{item.path}</div>

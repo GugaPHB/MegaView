@@ -1,14 +1,13 @@
 import React, { useEffect, useState } from "react";
 import { CheckCircle2, ExternalLink, Keyboard, ShieldCheck, Trash2, X } from "lucide-react";
 import {
-  EXTENSIONS_2D,
-  EXTENSIONS_3D,
   getShellIntegration,
   isTauriRuntime,
   openWindowsDefaultApps,
   registerFileAssociations,
   unregisterFileAssociations,
 } from "../lib/protocol";
+import { ALL_EXTENSIONS, VIEWERS } from "../lib/viewerRegistry";
 import { useAppStore } from "../store/useAppStore";
 import type { ShellStatus } from "../types/megaview";
 
@@ -17,10 +16,7 @@ export const SettingsModal: React.FC = () => {
   const setSettingsOpen = useAppStore((s) => s.setSettingsOpen);
 
   const [status, setStatus] = useState<ShellStatus | null>(null);
-  const [selectedExts, setSelectedExts] = useState<string[]>([
-    ...EXTENSIONS_2D,
-    ...EXTENSIONS_3D,
-  ]);
+  const [selectedExts, setSelectedExts] = useState<string[]>(ALL_EXTENSIONS);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
@@ -43,6 +39,14 @@ export const SettingsModal: React.FC = () => {
       prev.includes(ext) ? prev.filter((x) => x !== ext) : [...prev, ext]
     );
   };
+
+  const toggleGroup = (group: string[]) =>
+    setSelectedExts((prev) => {
+      const others = prev.filter((e) => !group.includes(e));
+      return group.every((e) => prev.includes(e)) ? others : [...others, ...group];
+    });
+  const hasRegistered = (group: string[]) =>
+    group.some((e) => status?.registeredExtensions.includes(e));
 
   const handleRegister = async () => {
     setBusy(true);
@@ -101,45 +105,39 @@ export const SettingsModal: React.FC = () => {
             </div>
 
             <div className="space-y-2 rounded-xl bg-[#121418] border border-[#262B36] p-3">
-              <div className="text-[11px] font-medium text-gray-400">Imagens &amp; Texturas 2D</div>
-              <div className="flex flex-wrap gap-1.5">
-                {EXTENSIONS_2D.map((ext) => {
-                  const active = selectedExts.includes(ext);
-                  return (
+              {VIEWERS.map((viewer) => (
+                <div key={viewer.kind} className="space-y-2 not-first:pt-2">
+                  <div className="flex items-center gap-2 text-[11px]">
+                    <span className="font-medium text-gray-400">{viewer.label}</span>
+                    {status?.registered && !hasRegistered(viewer.extensions) && (
+                      <span className="text-amber-300">ainda não registrados no Windows</span>
+                    )}
                     <button
-                      key={ext}
-                      onClick={() => toggleExt(ext)}
-                      className={`px-2 py-0.5 rounded text-[11px] font-mono uppercase border cursor-pointer ${
-                        active
-                          ? "bg-emerald-500/20 border-emerald-500/45 text-emerald-300"
-                          : "bg-[#1A1D24] border-[#2A2F3A] text-gray-500"
-                      }`}
+                      onClick={() => toggleGroup(viewer.extensions)}
+                      className="ml-auto text-[#7DD3FC] hover:text-white cursor-pointer"
                     >
-                      .{ext}
+                      {viewer.extensions.every((e) => selectedExts.includes(e))
+                        ? "Desmarcar todos"
+                        : "Marcar todos"}
                     </button>
-                  );
-                })}
-              </div>
-
-              <div className="text-[11px] font-medium text-gray-400 pt-2">Modelos 3D</div>
-              <div className="flex flex-wrap gap-1.5">
-                {EXTENSIONS_3D.map((ext) => {
-                  const active = selectedExts.includes(ext);
-                  return (
-                    <button
-                      key={ext}
-                      onClick={() => toggleExt(ext)}
-                      className={`px-2 py-0.5 rounded text-[11px] font-mono uppercase border cursor-pointer ${
-                        active
-                          ? "bg-[#3B82F6]/20 border-[#3B82F6]/50 text-[#7DD3FC]"
-                          : "bg-[#1A1D24] border-[#2A2F3A] text-gray-500"
-                      }`}
-                    >
-                      .{ext}
-                    </button>
-                  );
-                })}
-              </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {viewer.extensions.map((ext) => (
+                      <button
+                        key={ext}
+                        onClick={() => toggleExt(ext)}
+                        className={`px-2 py-0.5 rounded text-[11px] font-mono uppercase border cursor-pointer ${
+                          selectedExts.includes(ext)
+                            ? viewer.accent.chip
+                            : "bg-[#1A1D24] border-[#2A2F3A] text-gray-500"
+                        }`}
+                      >
+                        .{ext}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -181,11 +179,11 @@ export const SettingsModal: React.FC = () => {
             </div>
             <div className="grid grid-cols-2 gap-x-6 gap-y-1.5 text-[11px] text-gray-300">
               <div className="flex justify-between">
-                <span>Arquivo Anterior / Próximo</span>
+                <span>2D/3D: Arquivo Anterior / Próximo</span>
                 <kbd className="font-mono text-gray-400">← / →</kbd>
               </div>
               <div className="flex justify-between">
-                <span>Enquadrar / Ajustar (Fit)</span>
+                <span>2D/3D: Enquadrar / Ajustar (Fit)</span>
                 <kbd className="font-mono text-gray-400">F</kbd>
               </div>
               <div className="flex justify-between">
@@ -220,6 +218,12 @@ export const SettingsModal: React.FC = () => {
                 <span>3D: Faixa de Canais Rápidos</span>
                 <kbd className="font-mono text-gray-400">C</kbd>
               </div>
+              {VIEWERS.some((v) => v.kind === "video") && (
+                <div className="flex justify-between">
+                  <span>Vídeo: Todos os Atalhos do Player</span>
+                  <kbd className="font-mono text-gray-400">?</kbd>
+                </div>
+              )}
             </div>
           </section>
         </div>

@@ -2,6 +2,7 @@ mod commands;
 mod decoders;
 mod protocol;
 mod shell_win;
+mod video;
 mod window_state;
 
 use std::path::Path;
@@ -26,7 +27,8 @@ fn first_arg_file(args: &[String]) -> Option<String> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let args: Vec<String> = std::env::args().collect();
-    let pending_launch = first_arg_file(&args).map(|path| {
+    let launch_path = first_arg_file(&args);
+    let pending_launch = launch_path.clone().map(|path| {
         let bg_path = path.clone();
         let handle = std::thread::spawn(move || {
             match commands::files::build_file_context(Path::new(&bg_path)) {
@@ -47,8 +49,11 @@ pub fn run() {
 
     tauri::Builder::default()
         .manage(LaunchState(Mutex::new(pending_launch)))
-        .setup(|app| {
+        .setup(move |app| {
             window_state::setup_window_state(app);
+            if let Some(path) = &launch_path {
+                video::prewarm(app.handle(), path);
+            }
             Ok(())
         })
         .plugin(tauri_plugin_dialog::init())
@@ -76,6 +81,13 @@ pub fn run() {
             shell_win::register_file_associations,
             shell_win::unregister_file_associations,
             shell_win::open_windows_default_apps,
+            video::commands::video_open,
+            video::commands::video_close,
+            video::commands::video_set,
+            video::commands::video_command,
+            video::commands::video_stats,
+            video::commands::video_screenshot,
+            video::commands::video_top_inset,
         ])
         .run(tauri::generate_context!())
         .expect("error while running MegaView");
